@@ -19,6 +19,8 @@ interface Req {
   pickInst?: () => Instance | null;
   callerInst?: Instance | null;
   opDone?: () => void; // cache: op finished; stop the caller's timeout clock (origin fetch has its own edge)
+  /** A queue message that can never be processed (malformed, refers to something deleted…). */
+  poison?: boolean;
 }
 
 // ---------------------------------------------------------------- event heap
@@ -76,6 +78,8 @@ class Fifo<T> {
     if (this.h > 4096 && this.h * 2 > this.a.length) { this.a = this.a.slice(this.h); this.h = 0; }
     return v;
   }
+  /** Put a value back at the front (a message handed back after a rebalance). */
+  unshift(v: T) { if (this.h > 0) this.a[--this.h] = v; else this.a.unshift(v); }
   get length() { return this.a.length - this.h; }
   clear(): T[] { const rest = this.a.slice(this.h); this.a = []; this.h = 0; return rest; }
 }
@@ -123,9 +127,12 @@ interface Acc {
 }
 const newAcc = (): Acc => ({ arr: 0, ok: 0, err: 0, wasted: 0, lats: [], causes: {}, busyInt: 0, cpuInt: 0, extra: {} });
 
+/** A message in a partition: when it was written, and whether it is a poison message. */
+interface Msg { t: number; bad?: boolean }
+
 interface ConsumerGroup {
   edgeId: string;
-  parts: Fifo<number>[];
+  parts: Fifo<Msg>[];
   gen: number;
   pausedUntil: number;
   rr: number;
@@ -356,10 +363,10 @@ export class Simulator {
         }
         let changed = g.gen === 0;
         if (g.parts.length !== P) {
-          const backlog: number[] = [];
+          const backlog: Msg[] = [];
           for (const q of g.parts) backlog.push(...q.clear());
-          g.parts = Array.from({ length: P }, () => new Fifo<number>());
-          backlog.sort((a, b) => a - b).forEach((ts, i) => g!.parts[i % P].push(ts));
+          g.parts = Array.from({ length: P }, () => new Fifo<Msg>());
+          backlog.sort((a, b) => a.t - b.t).forEach((m, i) => g!.parts[i % P].push(m));
           changed = true;
         }
         const want = this.consumerCount(rt);
@@ -643,6 +650,7 @@ export class Simulator {
         this.at(S * (1 - f) + this.gcDelay(rt, inst), () => {
           if (inst.epoch !== epoch) return;
           this.cpuRun(rt, inst, S * f, epoch, () => {
+            if (req.poison) { release(); done(false, 'poison'); return; }
             const spike = this.intensity(rt.cfg.id, 'errorSpike');
             const er = rt.num('errorRate') * (1 - spike.v) + (spike.f?.params.rate ?? 0) * spike.v;
             if (this.rng.next() < er) { release(); done(false, 'error'); return; }
@@ -890,26 +898,55 @@ export class Simulator {
     const e = this.edges.get(g.edgeId);
     if (!e) return;
     const P = g.parts.length;
-    let ts: number | undefined;
+    let msg: Msg | undefined;
+    let part = -1;
     for (let k = 0; k < P; k++) {
       const p = (g.rr + k) % P;
       if (p % eff !== c) continue;
-      if (g.parts[p].length > 0) { ts = g.parts[p].shift(); g.rr = p + 1; break; }
+      if (g.parts[p].length > 0) { msg = g.parts[p].shift(); part = p; g.rr = p + 1; break; }
     }
-    if (ts === undefined) { this.at(rt.num('pollInterval'), () => this.consumeLoop(rt, g, c, eff, gen)); return; }
-    const born = ts;
-    this.callEdge(e, null, { path: '/consume' }, (ok) => {
-      rt.acc.extra[ok ? 'consumed' : 'dlq'] = (rt.acc.extra[ok ? 'consumed' : 'dlq'] ?? 0) + 1;
-      if (ok) rt.acc.lats.push(this.now - born);
+    if (!msg) { this.at(rt.num('pollInterval'), () => this.consumeLoop(rt, g, c, eff, gen)); return; }
+    this.handOver(rt, g, c, eff, gen, e, msg, part);
+  }
+
+  /** Hands one message to the consumer. A message that still fails after the edge's own retries
+   *  goes where the queue's policy says: the dead-letter queue (the consumer moves on), dropped, or
+   *  retried again and again, which keeps this consumer stuck on it: head-of-line blocking. */
+  private handOver(rt: NodeRT, g: ConsumerGroup, c: number, eff: number, gen: number, e: EdgeRT, msg: Msg, part: number) {
+    this.callEdge(e, null, { path: '/consume', poison: msg.bad }, (ok) => {
+      if (ok) {
+        rt.acc.extra.consumed = (rt.acc.extra.consumed ?? 0) + 1;
+        rt.acc.lats.push(this.now - msg.t);
+        this.at(0, () => this.consumeLoop(rt, g, c, eff, gen));
+        return;
+      }
+      const policy = String(rt.p.onFail ?? 'dlq');
+      if (policy === 'retry') {
+        rt.acc.extra.redelivered = (rt.acc.extra.redelivered ?? 0) + 1;
+        this.at(rt.num('retryDelay'), () => {
+          // a rebalance hands the uncommitted message back, so whoever gets its partition gets it next
+          if (g.gen !== gen || !rt.alive || !rt.groups.has(g.edgeId)) {
+            if (g.parts.length) g.parts[part % g.parts.length].unshift(msg);
+            return;
+          }
+          this.handOver(rt, g, c, eff, gen, e, msg, part);
+        });
+        return;
+      }
+      const k = policy === 'drop' ? 'dropped' : 'dlq';
+      rt.acc.extra[k] = (rt.acc.extra[k] ?? 0) + 1;
       this.at(0, () => this.consumeLoop(rt, g, c, eff, gen));
     });
   }
 
   private handleQueueProduce(rt: NodeRT, _req: Req, done: Done) {
     this.at(sample(rt.dist('produceLatency'), this.rng), () => {
+      // while a poison fault is on, a share of what is written can never be processed
+      const poison = this.intensity(rt.cfg.id, 'poison');
+      const bad = poison.v > 0 && this.rng.next() < (poison.f?.params.share ?? 0) * poison.v;
       for (const g of rt.groups.values()) {
         if (g.parts.length === 0) continue;
-        g.parts[rt.produceRr % g.parts.length].push(this.now);
+        g.parts[rt.produceRr % g.parts.length].push(bad ? { t: this.now, bad: true } : { t: this.now });
       }
       rt.produceRr++;
       done(true);
@@ -1333,6 +1370,8 @@ export class Simulator {
         extra.lag = lag;
         extra.consumed = a.extra.consumed ?? 0;
         extra.dlq = a.extra.dlq ?? 0;
+        extra.dropped = a.extra.dropped ?? 0;
+        extra.redelivered = a.extra.redelivered ?? 0;
         extra.consumers = this.consumerCount(rt);
       }
       if (rt.type === 'service' || rt.type === 'gateway') {

@@ -40,6 +40,9 @@ function goalLines(level: Level, lang: 'zh' | 'en') {
     t(`平均成本不超过 ${fmtCost(level.budget)}/小时`, `Average cost at most ${fmtCost(level.budget)}/hour`),
   ];
   if (level.lagGoal) lines.push(t(`结束时 Kafka 积压低于 ${fmtCount(level.lagGoal.max)} 条`, `Kafka backlog under ${fmtCount(level.lagGoal.max)} at the end`));
+  if (level.lossGoal) lines.push(level.lossGoal.max === 0
+    ? t('一条消息都不能丢弃', 'Not a single message dropped')
+    : t(`丢弃的消息不超过 ${fmtCount(level.lossGoal.max)} 条`, `No more than ${fmtCount(level.lossGoal.max)} messages dropped`));
   return lines;
 }
 
@@ -259,6 +262,7 @@ export function Result() {
   const reason = result.reason === 'errors' ? t(`错误预算在第 ${run.seconds} 秒耗尽：失败的请求太多了。`, `The error budget ran out at ${run.seconds}s: too many requests failed.`)
     : result.reason === 'cost' ? t(`平均成本 ${fmtCost(result.avgCost)}/h 超出了预算 ${fmtCost(level.budget)}/h。`, `Average cost ${fmtCost(result.avgCost)}/h went over the ${fmtCost(level.budget)}/h budget.`)
     : result.reason === 'lag' ? t(`结束时 Kafka 还积压 ${fmtCount(run.lastLag)} 条，超过了 ${fmtCount(level.lagGoal!.max)}。`, `Kafka still had ${fmtCount(run.lastLag)} messages backed up, over the ${fmtCount(level.lagGoal!.max)} goal.`)
+    : result.reason === 'loss' ? t(`Kafka 丢弃了 ${fmtCount(run.dropped)} 条消息：这些通知再也发不出去了。`, `Kafka dropped ${fmtCount(run.dropped)} messages: those notifications will never be sent.`)
     : '';
   return (
     <div className="gm-scrim">

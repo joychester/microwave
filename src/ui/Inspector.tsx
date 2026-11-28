@@ -183,7 +183,12 @@ function LiveRow({ node, live }: { node: NodeCfg; live: NonNullable<ReturnType<t
   const pct = useStore((st) => sloPct(st.topology));
   let cells: [string, string][];
   if (node.type === 'queue') {
-    cells = [[t('写入', 'In'), `${fmtRate(live.ok)}/s`], [t('消费', 'Out'), `${fmtRate(live.extra.consumed ?? 0)}/s`], [t('积压', 'Lag'), String(live.extra.lag ?? 0)], [t('死信', 'Dead letters'), `${fmtRate(live.extra.dlq ?? 0)}/s`]];
+    // the last cell follows the policy for messages that keep failing
+    const pol = String(node.params.onFail ?? 'dlq');
+    const last: [string, string] = pol === 'retry' ? [t('重投', 'Redelivered'), `${fmtRate(live.extra.redelivered ?? 0)}/s`]
+      : pol === 'drop' ? [t('丢弃', 'Dropped'), `${fmtRate(live.extra.dropped ?? 0)}/s`]
+      : [t('死信', 'Dead letters'), `${fmtRate(live.extra.dlq ?? 0)}/s`];
+    cells = [[t('写入', 'In'), `${fmtRate(live.ok)}/s`], [t('消费', 'Out'), `${fmtRate(live.extra.consumed ?? 0)}/s`], [t('积压', 'Lag'), String(live.extra.lag ?? 0)], last];
   } else if (node.type === 'client') {
     cells = [[t('发出', 'Sent'), `${fmtRate(live.arr)}/s`], [t('平均', 'Avg'), fmtLatency(live.mean ?? live.p50)], [pct, fmtLatency(live[pct] ?? live.p99)], [t('可用性', 'Availability'), fmtAvail(1 - errRate)]];
   } else {

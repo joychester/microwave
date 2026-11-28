@@ -225,6 +225,15 @@ export const lesson08: Lesson = {
       ),
     },
     {
+      id: 'poison',
+      kind: 'read',
+      title: L('永远处理不了的消息', 'Messages that can never be processed'),
+      body: L(
+        `失败分两种：\n\n• **临时失败**：邮件服务商刚好抖了一下、数据库连接超时。等一会儿重试，多半就成功了。\n• **永久失败**：消息本身有问题，比如格式坏了、引用的订单已经被删了。重试多少次都一样失败，这种消息叫**毒消息**（poison message）。\n\n毒消息最怕的处理方式是"一直重试"：消费者卡在这条消息上，后面的消息全都在等，这叫**队头阻塞**。几条毒消息就能让所有消费者都卡住：消费速度掉到零，积压一直涨，消费者却很闲，接口那边一切正常。\n\n**死信队列（DLQ）就是为它准备的**：重试几次还失败，就把消息挪进死信队列保存起来，消费者接着处理后面的。注意死信队列不是垃圾桶：\n\n• 给死信数量加告警，有消息进来就该有人看。\n• 修好原因以后，把死信里的消息重放回去，一条都不丢。\n\n挑战模式的"毒消息"一关，就是这种事故。`,
+        `Failures come in two kinds:\n\n• **Transient**: the mail provider hiccuped, a database connection timed out. Retry a little later and it usually works.\n• **Permanent**: the message itself is wrong, say malformed, or pointing at an order that has been deleted. It fails however often you retry; this is a **poison message**.\n\nThe worst way to handle one is to retry forever: the consumer is stuck on it and everything behind it waits. This is **head-of-line blocking**. A few poison messages can stall every consumer: consumption drops to zero and the backlog keeps growing while the consumers sit idle and the API looks perfectly fine.\n\n**A dead-letter queue (DLQ) is made for this**: once a message has failed a few times, set it aside in the dead-letter queue and let the consumer move on. A DLQ isn't a bin, though:\n\n• Alert on it: when something lands there, someone should look.\n• Once the cause is fixed, replay the dead letters so nothing is lost.\n\nThe Poison messages level in Challenges is exactly this incident.`,
+      ),
+    },
+    {
       id: 'rewire',
       kind: 'do',
       title: L('改成写消息队列', 'Send through the queue'),

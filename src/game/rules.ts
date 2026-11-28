@@ -11,6 +11,7 @@ export interface RunState {
   slowSeconds: number; // seconds whose p99 broke the latency SLO
   costSum: number; // Σ $/h per second, for the average
   lastLag: number;
+  dropped: number; // messages the queue threw away (lossGoal)
   over: boolean;
   lostReason?: 'budget' | null;
 }
@@ -24,13 +25,14 @@ export interface RunResult {
   avgCost: number;
   costOk: boolean;
   lagOk: boolean;
-  reason?: 'errors' | 'cost' | 'lag';
+  lossOk: boolean;
+  reason?: 'errors' | 'cost' | 'lag' | 'loss';
   parts: { reliability: number; latency: number; cost: number };
 }
 
 export function initRun(level: Level): RunState {
   const allowed = Math.max(20, (1 - level.slo.avail) * expectedRequests(level) * level.errorBudgetFactor);
-  return { seconds: 0, requests: 0, failures: 0, allowed, hp: 1, slowSeconds: 0, costSum: 0, lastLag: 0, over: false };
+  return { seconds: 0, requests: 0, failures: 0, allowed, hp: 1, slowSeconds: 0, costSum: 0, lastLag: 0, dropped: 0, over: false };
 }
 
 export function stepRun(level: Level, run: RunState, snap: Snapshot, costPerHour: number): RunState {
@@ -43,6 +45,7 @@ export function stepRun(level: Level, run: RunState, snap: Snapshot, costPerHour
   if (snap.sys.req > 0 && snap.sys.p99 > level.slo.p99) r.slowSeconds += 1;
   r.costSum += costPerHour;
   if (level.lagGoal) r.lastLag = snap.nodes[level.lagGoal.nodeId]?.extra.lag ?? 0;
+  if (level.lossGoal) r.dropped += snap.nodes[level.lossGoal.nodeId]?.extra.dropped ?? 0;
   if (r.hp <= 0) { r.over = true; r.lostReason = 'budget'; }
   if (r.seconds >= level.duration) r.over = true;
   return r;
@@ -54,12 +57,14 @@ export function finalize(level: Level, run: RunState): RunResult {
   const avgCost = run.seconds > 0 ? run.costSum / run.seconds : 0;
   const costOk = avgCost <= level.budget + 1e-9;
   const lagOk = !level.lagGoal || run.lastLag <= level.lagGoal.max;
+  const lossOk = !level.lossGoal || run.dropped <= level.lossGoal.max;
   const finished = run.seconds >= level.duration && run.hp > 0;
-  const won = finished && costOk && lagOk;
+  const won = finished && costOk && lagOk && lossOk;
   let reason: RunResult['reason'];
   if (!finished) reason = 'errors';
   else if (!costOk) reason = 'cost';
   else if (!lagOk) reason = 'lag';
+  else if (!lossOk) reason = 'loss';
   const costScore = Math.max(0, Math.min(1, ((level.budget - avgCost) / level.budget) * 2.5));
   const parts = {
     reliability: Math.round(500 * reliability),
@@ -73,5 +78,5 @@ export function finalize(level: Level, run: RunState): RunResult {
     if (latencyShare >= 0.9) stars = 2;
     if (stars === 2 && avgCost <= level.budget * 0.8) stars = 3;
   }
-  return { won, stars, score, reliability, latencyShare, avgCost, costOk, lagOk, reason, parts };
+  return { won, stars, score, reliability, latencyShare, avgCost, costOk, lagOk, lossOk, reason, parts };
 }

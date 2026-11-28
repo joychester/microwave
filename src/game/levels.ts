@@ -33,6 +33,8 @@ export interface Level {
   lockedParams: Partial<Record<NodeType, string[]>>;
   newNodeDefaults: Partial<Record<NodeType, Params>>;
   lagGoal?: { nodeId: string; max: number };
+  /** Messages the queue may drop over the whole run (its "drop" policy) before the level is lost. */
+  lossGoal?: { nodeId: string; max: number };
 }
 
 // ------------------------------------------------------------------ topologies
@@ -56,6 +58,29 @@ function dbReliefTopo(lang: Lang): Topology {
   db.params = { ...db.params, workers: 6, readTime: ln(3, 30), writeTime: ln(5, 40), readRatio: 0.9, maxConnections: 300 };
   db.x = 1060;
   return t;
+}
+
+function poisonTopo(lang: Lang): Topology {
+  const zh = lang !== 'en';
+  const node = (id: string, type: NodeType, name: string, x: number, y: number, p: Params = {}) =>
+    ({ id, type, name, x, y, params: { ...defaultParams(NODE_SPECS[type].params), ...p } });
+  const edge = (from: string, to: string, fromT: NodeType, toT: NodeType, p: Params = {}) =>
+    ({ id: `${from}->${to}`, from, to, params: { ...edgeDefaultsFor(fromT, toT), ...p } });
+  return {
+    name: zh ? '第 5 关：毒消息' : 'Level 5: Poison messages',
+    nodes: [
+      node('client', 'client', zh ? '用户流量' : 'User traffic', 0, 0, { rps: 150, sloP99: 300 }),
+      node('order', 'service', zh ? '订单服务' : 'Orders', 300, 0, { instances: 3 }),
+      node('kafka', 'queue', 'Kafka', 600, 0, { partitions: 12, consumers: 6, onFail: 'retry', retryDelay: 1000 }),
+      // sends texts and emails: mostly waiting on the providers
+      node('notify', 'service', zh ? '通知服务' : 'Notifications', 900, 0, { instances: 2, serviceTime: ln(20, 80), cpuFraction: 0.2 }),
+    ],
+    edges: [
+      edge('client', 'order', 'client', 'service'),
+      edge('order', 'kafka', 'service', 'queue'),
+      edge('kafka', 'notify', 'queue', 'service'),
+    ],
+  };
 }
 
 function ref(lang: Lang, zh: string, en: string): Topology {
@@ -168,7 +193,35 @@ export const LEVELS: Level[] = [
     lagGoal: { nodeId: 'kafka', max: 2000 },
   },
   {
-    id: 'chaos', num: 5, difficulty: 5,
+    id: 'poison', num: 5, difficulty: 4,
+    title: L('毒消息', 'Poison messages'),
+    story: L(
+      '每个订单都经过 Kafka 交给通知服务，发短信和邮件。团队怕丢通知，把"反复失败的消息"设成了一直重试。今天订单服务要发新版本。结束时 Kafka 积压要低于 1000 条，而且一条通知都不能丢。',
+      'Every order goes through Kafka to the notification service, which sends texts and emails. Afraid of losing notifications, the team set Messages that keep failing to Retry forever. Today the orders service ships a new version. The Kafka backlog must be under 1,000 at the end, and not a single notification may be lost.',
+    ),
+    tips: [
+      L('积压在涨，先看消费者在干什么：是忙不过来，还是卡住了？', 'The backlog is growing: are the consumers too busy, or stuck?'),
+      L('看看通知服务：流量很低，却一直在报错。', 'Look at the notification service: little traffic, yet it keeps failing.'),
+      L('消费者加得再多，碰到同一种坏消息也会一个个卡住。', 'However many consumers you add, each one gets stuck on the same kind of bad message.'),
+    ],
+    make: poisonTopo,
+    duration: 240,
+    slo: { avail: 0.999, p99: 300 },
+    budget: 1.6,
+    errorBudgetFactor: 2,
+    traffic: [[0, 150], [240, 150]],
+    faults: [
+      { at: 45, spec: { nodeId: 'kafka', kind: 'poison', params: { share: 0.01 }, duration_s: 0, recovery_s: 0 }, label: L('订单服务发布了新版本', 'The orders service shipped a new version'), telegraph: 10 },
+    ],
+    allowedComponents: [],
+    lockedNodes: ['client'],
+    lockedParams: {},
+    newNodeDefaults: {},
+    lagGoal: { nodeId: 'kafka', max: 1000 },
+    lossGoal: { nodeId: 'kafka', max: 0 },
+  },
+  {
+    id: 'chaos', num: 6, difficulty: 5,
     title: L('混沌猴子', 'Chaos monkey'),
     story: L(
       '混沌猴子被放出来了。每隔半分钟左右就会随机制造一次故障，只提前 5 秒预警。流量还会慢慢涨到 800/s。',
@@ -179,7 +232,7 @@ export const LEVELS: Level[] = [
       L('故障来了别慌，看“失败原因”图表找到源头。', 'When a fault hits, use the “Why user requests fail” chart to find the source.'),
       L('LB 用 P2C 或最少连接，宕机实例的影响会小很多。', 'P2C or least-connections on the LBs limits the damage from a crashed instance.'),
     ],
-    make: (lang) => ref(lang, '第 5 关：混沌猴子', 'Level 5: Chaos monkey'),
+    make: (lang) => ref(lang, '第 6 关：混沌猴子', 'Level 6: Chaos monkey'),
     duration: 240,
     slo: { avail: 0.99, p99: 800 },
     budget: 7.0,

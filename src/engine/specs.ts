@@ -226,9 +226,16 @@ export const NODE_SPECS: Record<NodeType, NodeTypeSpec> = {
       { key: 'consumers', label: L('消费者数', 'Consumers'), kind: 'int', default: 6, min: 1, max: 1000, group: 'consume', help: L('有效并行度 = min(消费者数, 分区数)', 'Effective parallelism = min(consumers, partitions)') },
       { key: 'produceLatency', label: L('写入延迟', 'Produce latency'), kind: 'dist', default: ln(3, 20), group: 'produce' },
       { key: 'pollInterval', label: L('空闲轮询间隔', 'Idle poll interval'), kind: 'ms', default: 100, min: 1, max: 5000, group: 'consume' },
+      { key: 'onFail', label: L('反复失败的消息', 'Messages that keep failing'), kind: 'enum', default: 'dlq', group: 'consume', options: [
+        { value: 'dlq', label: L('进死信队列', 'Dead-letter queue') },
+        { value: 'retry', label: L('一直重试', 'Retry forever') },
+        { value: 'drop', label: L('丢弃', 'Drop') },
+      ], help: L('一条消息重试几次（看连线的"最多尝试次数"）还失败之后怎么办。进死信队列：挪到一边保存，消费者接着处理后面的；一直重试：隔一会儿再试，消费者卡在这条上，后面的消息都等着；丢弃：直接扔掉，没有记录', 'What happens once a message has still failed after its tries (the line\u2019s Max attempts). Dead-letter queue: set it aside and keep it, and the consumer moves on; retry forever: try again after a pause, with the consumer stuck on it and everything behind it waiting; drop: throw it away, unrecorded') },
+      { key: 'retryDelay', label: L('重试间隔', 'Retry interval'), kind: 'ms', default: 1000, min: 0, max: 60000, group: 'consume', showIf: (p) => p.onFail === 'retry' },
       { key: 'rebalancePause', label: L('Rebalance 暂停', 'Rebalance pause'), kind: 'seconds', default: 10, min: 0, max: 120, group: 'consume', help: L('消费者数量变化时，整个消费组暂停消费', 'The whole group stops consuming whenever membership changes') },
     ],
     failures: [
+      { kind: 'poison', label: L('毒消息', 'Poison messages'), help: L('这段时间写入的消息里，有一部分永远处理不了（比如格式坏了），重试多少次都失败', 'A share of the messages written meanwhile can never be processed (malformed, say), however often they are retried'), params: [{ key: 'share', label: L('比例', 'Share'), default: 0.01, min: 0.001, max: 1, step: 0.001 }], defaultDuration: 60 },
       { kind: 'consumerCrash', label: L('消费者崩溃', 'Consumer crash'), help: L('部分消费者退出并触发 rebalance', 'Some consumers exit and trigger a rebalance'), params: [{ key: 'count', label: L('数量', 'Count'), default: 3, min: 1, max: 100 }], defaultDuration: 60 },
     ],
   },

@@ -31,6 +31,9 @@ const FIXES: Record<string, Fix> = {
     Object.assign(node(t, 'pg').params, { workers: 14 });
     Object.assign(node(t, 'kafka').params, { partitions: 16, consumers: 16 });
   },
+  poison: (t) => {
+    Object.assign(node(t, 'kafka').params, { onFail: 'dlq' });
+  },
   chaos: (t) => {
     Object.assign(node(t, 'product').params, { instances: 7, queueTimeout: 300 });
     Object.assign(node(t, 'order').params, { instances: 4 });
@@ -71,7 +74,7 @@ for (const level of LEVELS) {
     console.log(
       `${level.id.padEnd(13)} ${label.padEnd(10)} ${res.won ? 'WON ' : 'LOST'} ${'★'.repeat(res.stars).padEnd(3)} score=${String(res.score).padStart(4)}` +
       ` t=${run.seconds}s hp=${(res.reliability * 100).toFixed(0)}% lat=${(res.latencyShare * 100).toFixed(0)}% cost=$${res.avgCost.toFixed(2)} (start $${startCost.toFixed(2)}, budget $${level.budget})` +
-      `${level.lagGoal ? ` lag=${run.lastLag}` : ''} reason=${res.reason ?? '-'} (${Date.now() - t0}ms)`,
+      `${level.lagGoal ? ` lag=${run.lastLag}` : ''}${level.lossGoal ? ` dropped=${run.dropped}` : ''} reason=${res.reason ?? '-'} (${Date.now() - t0}ms)`,
     );
   }
 }
