@@ -46,7 +46,7 @@ export function LimitPanel() {
               </select>
             </label>
           </div>
-          <button type="button" className="btn btn--primary" onClick={L.start}>{t('开始找上限', 'Find the limit')}</button>
+          <button type="button" className="btn btn--primary" data-learn="limit-start" onClick={L.start}>{t('开始找上限', 'Find the limit')}</button>
           <p className="lim-hint">{t(
             '从当前流量开始，所有流量源按比例逐档加压，找到上限后在该负载下保持一段时间确认，然后自动停止。会先重置仿真。',
             'Starts from today’s traffic and scales every source up step by step. Once the limit is found, it holds that load for a while to confirm it, then stops. Resets the simulation first.',

@@ -2,6 +2,7 @@
 // Each step is checked against the live store, so the learner can do it any way they like.
 import type { FailureView, Selection } from '../ui/store';
 import type { RunReport } from '../ui/runs';
+import type { LimitResult } from '../ui/limit';
 import type { Lang, Snapshot, Text, Topology } from '../engine/types';
 
 /** Averages over a measured window of the run. */
@@ -44,6 +45,9 @@ export interface LessonCtx {
   runActive: boolean;
   /** The most recent run report, if any run has ended. */
   report: RunReport | null;
+  /** The find-the-limit search: whether one is running, and the latest result. */
+  limitRunning: boolean;
+  limit: LimitResult | null;
   /** Measurements recorded by earlier steps, by key. */
   meas: Record<string, Measure>;
   /** Chosen option index of each prediction step, by step id. */

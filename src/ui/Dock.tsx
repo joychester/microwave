@@ -187,9 +187,9 @@ function Capacity() {
           )
         ) : <p className="cap-lead">{t('添加流量源和服务后，这里会给出解析估算。', 'Add a traffic source and services to see estimates here.')}</p>}
         <div className="cap-planner">
-          <label><span>{t('目标流量', 'Target traffic')}</span><NumberInput value={tRps} min={1} max={1_000_000} step={50} unit="/s" onCommit={(v) => setTarget(Math.round(v))} /></label>
-          <label><span>{t('目标利用率', 'Target utilization')}</span><NumberInput value={targetUtil} min={0.1} max={0.95} step={0.05} scale={100} unit="%" onCommit={setTargetUtil} /></label>
-          <button type="button" className="btn btn--primary" disabled={changes.length === 0} onClick={apply}>{t('应用规划', 'Apply plan')}</button>
+          <label data-learn="cap-target"><span>{t('目标流量', 'Target traffic')}</span><NumberInput value={tRps} min={1} max={1_000_000} step={50} unit="/s" onCommit={(v) => setTarget(Math.round(v))} /></label>
+          <label data-learn="cap-util"><span>{t('目标利用率', 'Target utilization')}</span><NumberInput value={targetUtil} min={0.1} max={0.95} step={0.05} scale={100} unit="%" onCommit={setTargetUtil} /></label>
+          <button type="button" className="btn btn--primary" data-learn="cap-apply" disabled={changes.length === 0} onClick={apply}>{t('应用规划', 'Apply plan')}</button>
         </div>
         <LimitPanel />
       </div>

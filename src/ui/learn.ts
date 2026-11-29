@@ -7,6 +7,7 @@ import { mainService } from '../learn/helpers';
 import { useStore } from './store';
 import { useGame } from './game';
 import { DURATIONS, useRuns } from './runs';
+import { useLimit } from './limit';
 import { pooledPct } from './format';
 
 const LS_PROGRESS = 'simbench.learn.v1';
@@ -151,6 +152,7 @@ export function lessonCtx(): LessonCtx {
     now: s.latest?.t ?? 0, failures: s.failures, latest: s.latest, dockOpen: s.dockOpen, dockTab: s.dockTab,
     speed: s.speed, duration: useRuns.getState().duration, runActive: !!useRuns.getState().acc, report: useRuns.getState().reports[0] ?? null,
     meas: l.meas, answers: l.answers,
+    limitRunning: useLimit.getState().phase !== 'idle', limit: useLimit.getState().results[0] ?? null,
   };
 }
 
@@ -267,4 +269,5 @@ if (pending && Array.isArray(pending.nodes)) {
 if (!load(LS_WELCOME, false) && !pending) useLearn.setState({ welcome: true });
 
 // the run length lives in the runs store; a lesson step can ask for it (lesson 1)
+useLimit.subscribe((x, prev) => { if (x.phase !== prev.phase || x.results !== prev.results) evaluate(); });
 useRuns.subscribe((r, prev) => { if (r.duration !== prev.duration || r.reports !== prev.reports || !!r.acc !== !!prev.acc) evaluate(); });
