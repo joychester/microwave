@@ -255,6 +255,7 @@ const FlowEdge = memo(function FlowEdge(props: EdgeProps<FlowEdgeT>) {
           {data!.share !== undefined && <span className="fe-chip fe-chip--share" title={t('分流比例', 'Traffic share')}>{Math.round(data!.share * 100)}%</span>}
           {calls > 0 && <span className="fe-rate">{fmtRate(calls)}/s</span>}
           {retryShare > 0.01 && <span className="fe-chip fe-chip--warn">{t('重试', 'retry')} {fmtPct(retryShare)}</span>}
+          {calls > 0 && (s?.degraded ?? 0) / calls > 0.005 && <span className="fe-chip fe-chip--warn">{t('降级', 'degraded')} {fmtPct((s?.degraded ?? 0) / calls)}</span>}
           {cbOpen && <span className="fe-chip fe-chip--crit">{t('熔断', 'open')}</span>}
           {cbHalf && <span className="fe-chip fe-chip--warn">{t('半开', 'half-open')}</span>}
           {!calls && !match && async && <span className="fe-chip">{t('异步', 'async')}</span>}

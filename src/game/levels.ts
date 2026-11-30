@@ -83,6 +83,35 @@ function poisonTopo(lang: Lang): Topology {
   };
 }
 
+function fanoutTopo(lang: Lang): Topology {
+  const zh = lang !== 'en';
+  const node = (id: string, type: NodeType, name: string, x: number, y: number, p: Params = {}) =>
+    ({ id, type, name, x, y, params: { ...defaultParams(NODE_SPECS[type].params), ...p } });
+  const edge = (from: string, to: string, fromT: NodeType, toT: NodeType, p: Params = {}) =>
+    ({ id: `${from}->${to}`, from, to, params: { ...edgeDefaultsFor(fromT, toT), ...p } });
+  // the home page asks six services at once (same call order) and waits for all of them
+  const parts: [string, string, string][] = [
+    ['product', '商品', 'Products'], ['price', '价格', 'Prices'], ['stock', '库存', 'Stock'],
+    ['user', '用户', 'Users'], ['coupon', '优惠券', 'Coupons'], ['reco', '推荐', 'Recommendations'],
+  ];
+  const nodes = [
+    node('client', 'client', zh ? '用户流量' : 'User traffic', 0, 0, { rps: 300, sloP99: 300, sloPct: 'p99' }),
+    node('home', 'service', zh ? '首页聚合' : 'Home page', 320, 0, { instances: 4, serviceTime: ln(3, 12) }),
+    ...parts.map(([id, z, e], i) => node(id, 'service', zh ? `${z}服务` : e, 680, -225 + i * 90, id === 'reco'
+      // a bigger model shipped yesterday: long garbage-collection pauses
+      ? { instances: 3, serviceTime: ln(10, 40), gcEnabled: true, gcInterval: 6, gcPause: ln(1000, 1400) }
+      : { instances: 2, serviceTime: ln(8, 30) })),
+  ];
+  return {
+    name: zh ? '第 6 关：首页偶尔很慢' : 'Level 6: A sometimes-slow home page',
+    nodes,
+    edges: [
+      edge('client', 'home', 'client', 'service'),
+      ...parts.map(([id]) => edge('home', id, 'service', 'service', { order: 0 })),
+    ],
+  };
+}
+
 function ref(lang: Lang, zh: string, en: string): Topology {
   const t = referenceTopology(lang, { payment: false, pricing: false });
   t.name = lang === 'en' ? en : zh;
@@ -221,7 +250,31 @@ export const LEVELS: Level[] = [
     lossGoal: { nodeId: 'kafka', max: 0 },
   },
   {
-    id: 'chaos', num: 6, difficulty: 5,
+    id: 'fanout', num: 6, difficulty: 4,
+    title: L('首页偶尔很慢', 'A sometimes-slow home page'),
+    story: L(
+      '首页同时调用 6 个服务，等它们全部返回再拼页面。昨天推荐服务上线了更大的模型，从今天起首页时快时慢，偶尔还报错。每个服务的平均延迟看起来都不高。守住 p99 300ms 和 99.9% 可用性。',
+      'The home page calls six services at once and waits for all of them before building the page. Yesterday the recommendations service shipped a bigger model, and since then the home page is sometimes fast, sometimes slow, with the odd error. Every service\u2019s average latency looks fine. Hold p99 at 300ms and 99.9% availability.',
+    ),
+    tips: [
+      L('首页要等 6 个服务里最慢的那个。看看谁的 p99 最高。', 'The home page waits for the slowest of six. See whose p99 is highest.'),
+      L('它不是一直慢，是偶尔停顿一下。加实例能让停顿变少吗？', 'It isn\u2019t slow all the time, it stalls now and then. Will more instances make the stalls rarer?'),
+      L('首页没有推荐也能用。', 'The home page works without recommendations.'),
+    ],
+    make: fanoutTopo,
+    duration: 180,
+    slo: { avail: 0.999, p99: 300 },
+    budget: 4.5,
+    errorBudgetFactor: 11,
+    traffic: [[0, 300], [180, 300]],
+    faults: [],
+    allowedComponents: [],
+    lockedNodes: ['client'],
+    lockedParams: { service: ['gcEnabled', 'gcInterval', 'gcPause', 'serviceTime', 'cpuFraction'] },
+    newNodeDefaults: {},
+  },
+  {
+    id: 'chaos', num: 7, difficulty: 5,
     title: L('混沌猴子', 'Chaos monkey'),
     story: L(
       '混沌猴子被放出来了。每隔半分钟左右就会随机制造一次故障，只提前 5 秒预警。流量还会慢慢涨到 800/s。',
@@ -232,7 +285,7 @@ export const LEVELS: Level[] = [
       L('故障来了别慌，看“失败原因”图表找到源头。', 'When a fault hits, use the “Why user requests fail” chart to find the source.'),
       L('LB 用 P2C 或最少连接，宕机实例的影响会小很多。', 'P2C or least-connections on the LBs limits the damage from a crashed instance.'),
     ],
-    make: (lang) => ref(lang, '第 6 关：混沌猴子', 'Level 6: Chaos monkey'),
+    make: (lang) => ref(lang, '第 7 关：混沌猴子', 'Level 7: Chaos monkey'),
     duration: 240,
     slo: { avail: 0.99, p99: 800 },
     budget: 7.0,

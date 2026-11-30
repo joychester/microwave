@@ -34,6 +34,9 @@ const FIXES: Record<string, Fix> = {
   poison: (t) => {
     Object.assign(node(t, 'kafka').params, { onFail: 'dlq' });
   },
+  fanout: (t) => {
+    Object.assign(edge(t, 'home', 'reco').params, { timeout: 200, degrade: true });
+  },
   chaos: (t) => {
     Object.assign(node(t, 'product').params, { instances: 7, queueTimeout: 300 });
     Object.assign(node(t, 'order').params, { instances: 4 });

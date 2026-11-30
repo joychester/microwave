@@ -168,12 +168,12 @@ class NodeRT {
   dist(k: string): Dist { return this.p[k] as Dist; }
 }
 
-interface EdgeAcc { calls: number; retries: number; fails: number; poolWaits: number[] }
+interface EdgeAcc { calls: number; retries: number; fails: number; degraded: number; poolWaits: number[] }
 
 class EdgeRT {
   cfg: EdgeCfg;
   p: Params;
-  acc: EdgeAcc = { calls: 0, retries: 0, fails: 0, poolWaits: [] };
+  acc: EdgeAcc = { calls: 0, retries: 0, fails: 0, degraded: 0, poolWaits: [] };
   budget = 10;
   cbState: 0 | 1 | 2 = 0;
   cbOpenedAt = 0;
@@ -1056,7 +1056,9 @@ export class Simulator {
         if (e.p.choice && e !== picked) continue;
         if (this.rng.next() >= e.num('probability')) continue;
         pending++;
-        launch.push(() => this.callMany(e, inst, { path: req.path }, Math.max(1, Math.round(e.num('callsPerRequest'))), cb));
+        // a non-critical call that fails (or times out) is left out instead of failing the request
+        const each: Done = e.p.degrade ? (ok) => { if (!ok) e.acc.degraded++; cb(true); } : cb;
+        launch.push(() => this.callMany(e, inst, { path: req.path }, Math.max(1, Math.round(e.num('callsPerRequest'))), each));
       }
       if (pending === 0) { nextGroup(); return; }
       for (const l of launch) l();
@@ -1393,8 +1395,8 @@ export class Simulator {
     const edges: Record<string, EdgeSample> = {};
     for (const e of this.edges.values()) {
       const w = e.acc.poolWaits.sort((x, y) => x - y);
-      edges[e.cfg.id] = { calls: e.acc.calls, retries: e.acc.retries, fails: e.acc.fails, cb: e.p.cbEnabled ? e.cbState : 0, poolWaitP99: percentile(w, 0.99) };
-      e.acc = { calls: 0, retries: 0, fails: 0, poolWaits: [] };
+      edges[e.cfg.id] = { calls: e.acc.calls, retries: e.acc.retries, fails: e.acc.fails, degraded: e.acc.degraded, cb: e.p.cbEnabled ? e.cbState : 0, poolWaitP99: percentile(w, 0.99) };
+      e.acc = { calls: 0, retries: 0, fails: 0, degraded: 0, poolWaits: [] };
     }
     const s = this.sys;
     const lats = s.lats.sort((x, y) => x - y);

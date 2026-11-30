@@ -91,6 +91,8 @@ export interface EdgeSample {
   calls: number;
   retries: number;
   fails: number;
+  /** non-critical calls that failed and were left out of the response */
+  degraded?: number;
   cb: 0 | 1 | 2; // closed, open, half-open
   poolWaitP99: number;
 }

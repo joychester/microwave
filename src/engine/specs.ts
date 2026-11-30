@@ -276,6 +276,7 @@ export const EDGE_SPECS: ParamSpec[] = [
   { key: 'backoffMax', label: L('退避上限', 'Backoff cap'), kind: 'ms', default: 1000, min: 0, max: 60000, group: 'retry', showIf: (p) => Number(p.maxAttempts) > 1 },
   { key: 'jitter', label: L('随机抖动（full jitter）', 'Full jitter'), kind: 'bool', default: true, group: 'retry', showIf: (p) => Number(p.maxAttempts) > 1 },
   { key: 'retryBudget', label: L('重试预算', 'Retry budget'), kind: 'ratio', default: 0, min: 0, max: 1, step: 0.05, group: 'retry', help: L('重试量不超过正常请求的这个比例；0 表示不限制', 'Retries capped at this share of normal requests; 0 means unlimited'), showIf: (p) => Number(p.maxAttempts) > 1 },
+  { key: 'degrade', label: L('失败时降级（非关键调用）', 'Degrade on failure (non-critical call)'), kind: 'bool', default: false, group: 'breaker', help: L('这次调用失败或超时，就不要它的结果，请求照样成功返回（比如首页的推荐模块拿不到就不显示）。配合较短的超时使用', 'If this call fails or times out, leave its result out and let the request succeed anyway (say, the home page simply skips recommendations). Use with a short timeout') },
   { key: 'cbEnabled', label: L('熔断器', 'Circuit breaker'), kind: 'bool', default: false, group: 'breaker' },
   { key: 'cbThreshold', label: L('失败率阈值', 'Failure-rate threshold'), kind: 'ratio', default: 0.5, min: 0.05, max: 1, step: 0.05, group: 'breaker', showIf: (p) => !!p.cbEnabled },
   { key: 'cbMinRequests', label: L('最少请求数', 'Minimum requests'), kind: 'int', default: 20, min: 1, max: 10000, group: 'breaker', showIf: (p) => !!p.cbEnabled },

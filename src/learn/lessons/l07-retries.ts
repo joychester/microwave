@@ -130,7 +130,7 @@ export const lesson07: Lesson = {
   num: 7,
   title: L('超时与重试', 'Timeouts and retries'),
   summary: L('下游慢一点，两层重试加上太短的超时就能掀起重试风暴；超时要配得上下游，下游真扛不住时靠熔断降级。', 'A little slowness downstream, retries at two layers and a timeout that is too short add up to a retry storm; fit the timeout to the dependency, and when it truly can\'t cope, break the circuit and fall back.'),
-  minutes: 14,
+  minutes: 15,
   speed: 5,
   make,
   bars,
@@ -320,6 +320,15 @@ export const lesson07: Lesson = {
           en: `Availability ${fmtAvail(br.avail)} (was ${fmtAvail(b.avail)}), a good part of it fallback results. Catalog now gets only ${Math.round(catArr(br, c))} requests a second, its CPU down to ${fmtPct(catCpu(br, c))}: room to breathe. Orders' threads aren't stuck any more either. The Events tab shows the breaker opening, half-opening and closing.\n\nThe remaining failures happen before the breaker opens and while it probes. A fallback isn't perfect, but **"works, with something missing" beats "the whole page errors out"**.`,
         };
       },
+    },
+    {
+      id: 'fanout',
+      kind: 'read',
+      title: L('扇出：一个请求等好几个下游', 'Fan-out: one request waits on several services'),
+      body: L(
+        `今天的订单服务只调了一个下游。真实系统里常见的是**扇出**：比如首页一次要并行调用商品、价格、库存、用户、推荐五个服务，等它们都回来才能拼出页面。\n\n**扇出的请求要等最慢的那一个**。假设每个下游各自只有 1% 的请求会慢，看起来很少，但整个请求要五个都快才算快：\n• 五个都快的概率 = 0.99⁵ ≈ 95.1%，所以**整个请求变慢的概率接近 5%**，是单个下游的五倍。\n• 扇出到 100 个下游时，1 − 0.99¹⁰⁰ ≈ 63%，**大多数请求都会碰上至少一个慢的**。\n\n这叫**尾延迟放大**：下游的 p99 变成了上游的 p95，甚至中位数。所以光看每个服务自己的 p99 都达标，并不代表整个页面达标。\n\n常用的对策：\n• **每个调用单独设超时**，按那个下游正常时的 p99 来设，别让一个慢的拖住整个请求。\n• **区分关键和非关键调用**。价格、库存缺了页面就不对；推荐缺了，页面照样能用。非关键调用超时或失败时直接跳过，这就是连线上的"**失败时降级**"开关。\n• 对读请求还可以用**对冲请求**：等了一小会儿还没回来，就再向另一个实例发一份，谁先回来用谁。代价是多一点负载。\n\n想检验一下？去挑战模式的"**首页偶尔很慢**"这一关试试。`,
+        `Today Orders called just one service. Real systems often **fan out**: a home page might call Catalog, Pricing, Stock, User and Recommendations in parallel, and can only render once all of them answer.\n\n**A fanned-out request waits for the slowest call**. Say each service is slow on only 1% of requests. That sounds rare, but the whole request is fast only when all five are:\n• The chance all five are fast = 0.99⁵ ≈ 95.1%, so **the whole request is slow almost 5% of the time**, five times as often as any one service.\n• Fan out to 100 services and 1 − 0.99¹⁰⁰ ≈ 63%: **most requests hit at least one slow call**.\n\nThis is **tail latency amplification**: a dependency's p99 becomes the caller's p95, or even its median. Every service meeting its own p99 doesn't mean the page does.\n\nThe usual defences:\n• **Give each call its own timeout**, set from that service's normal p99, so one slow call can't hold up the whole request.\n• **Tell critical calls from non-critical ones**. Without price or stock the page is wrong; without recommendations it still works. Skip a non-critical call when it times out or fails: that is the **Degrade on failure** switch on a line.\n• For reads you can also send **hedged requests**: if no answer comes back after a short wait, send a copy to another instance and use whichever answers first, at the cost of a little extra load.\n\nWant to test it? Try the challenge level "**A sometimes-slow home page**".`,
+      ),
     },
     {
       id: 'done',
