@@ -1,0 +1,60 @@
+--- measured CSV ---
+name,type,qps,avg_ms,p99_ms,cpu_util,pods,cores_per_pod,threads_per_pod,db_pool_per_pod,max_connections,hit_ratio
+User traffic,client,623
+API Gateway,gateway,624,74.4
+Catalog service,service,624,33.0,,0.426,8,2,,
+Orders service,service,186,160.4,,0.136,4,2,,
+Postgres,database,487,9.26
+Redis,cache,1871,0.582
+
+converged=true iterations=11 unmatched=-
+--- changes ---
+User traffic     Entry rate               500/s → 623/s
+API Gateway      Processing time          1ms / p99 5ms → 0.786ms / p99 3.93ms
+Catalog service  Instances                6 → 8
+Catalog service  Local processing time    10ms / p99 60ms → 19.1ms / p99 114ms
+Catalog service  CPU share                70% → 43%
+Orders service   Instances                3 → 4
+Orders service   Local processing time    12ms / p99 80ms → 10.1ms / p99 67.6ms
+Orders service   CPU share                70% → 41%
+Redis            Command time             0.2ms / p99 1.5ms → 0.334ms / p99 2.51ms
+Postgres         Read query time          3ms / p99 30ms → 4.46ms / p99 44.6ms
+Postgres         Write query time         5ms / p99 40ms → 7.43ms / p99 59.5ms
+--- warnings ---
+--- verification (simulated vs measured) ---
+User traffic     qps       measured=  623.000 sim=  621.567 err=0.2%
+API Gateway      qps       measured=  624.000 sim=  621.767 err=0.4%
+API Gateway      avg_ms    measured=   74.400 sim=   75.816 err=1.9%
+Catalog service  qps       measured=  624.000 sim=  621.783 err=0.4%
+Catalog service  avg_ms    measured=   33.000 sim=   33.908 err=2.8%
+Catalog service  cpu_util  measured=    0.426 sim=    0.424 err=0.4%
+Orders service   qps       measured=  186.000 sim=  190.433 err=2.4%
+Orders service   avg_ms    measured=  160.400 sim=  160.745 err=0.2%
+Orders service   cpu_util  measured=    0.136 sim=    0.140 err=2.7%
+Postgres         qps       measured=  487.000 sim=  490.217 err=0.7%
+Postgres         avg_ms    measured=    9.260 sim=    9.307 err=0.5%
+Redis            qps       measured= 1871.000 sim= 1865.350 err=0.3%
+median error 0.4%, max 2.8%
+--- recovered vs hidden truth ---
+Catalog own time   recovered=  25.648 truth=  24.215 err=5.9% (4.3% of measured response time)
+Catalog CPU/req    recovered=  10.952 truth=  10.897 err=0.5%
+Orders own time    recovered=  14.135 truth=  11.714 err=20.7% (1.5% of measured response time)
+Orders CPU/req     recovered=   5.824 truth=   5.857 err=0.6%
+Postgres read      recovered=   7.277 truth=   7.344 err=0.9%
+
+--- template CSV for the reference topology ---
+name,type,qps,avg_ms,p99_ms,cpu_util,pods,cores_per_pod,threads_per_pod,db_pool_per_pod,max_connections,hit_ratio
+User traffic,client,500,,,,,,,,,
+API Gateway,gateway,500,149.5,,,2,,1000,,,
+Catalog LB,lb,350,,,,,,,,,
+Orders LB,lb,150,,,,,,,,,
+Catalog service,service,500,19.4,,0.39,6,2,50,,,
+Orders service,service,150,146,,0.29,3,2,40,20,,
+Redis,cache,1500,0.29,,,,,,,,0.92
+Postgres,database,420,5.7,,,,,,,200,
+Kafka order events,queue,150,,,,,,,,,
+Fulfillment service,service,150,33.3,,0.47,3,2,20,10,,
+Pricing service,service,650,2.7,,0.15,4,2,50,,,
+Payment provider API,external,75,194.3,,,,,,,,
+
+PASS

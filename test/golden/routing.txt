@@ -1,0 +1,6 @@
+gw→ lb/a/b = 498 / 355 / 151 (expect 500 / 350 / 150)
+lb→ v1/v2  = 449 / 50 (expect 450 / 50)
+a → p/q/always = 285 / 70 / 355 (expect 280 / 70 / 350)
+analysis λ: lb=500 v1=450 v2=50 a=350 b=150 p=280 q=70 always=350
+healthy DB (8 workers)   t25:hit92/fill100%/pg32%/av100  t33:hit13/fill0%/pg100%/av81  t40:hit59/fill2%/pg100%/av92  t50:hit63/fill3%/pg77%/av100  t70:hit66/fill6%/pg64%/av100  t100:hit69/fill8%/pg61%/av100  t150:hit71/fill13%/pg57%/av100  t220:hit78/fill18%/pg46%/av100  t300:hit78/fill24%/pg46%/av100
+weak DB (4 workers)      t25:hit92/fill100%/pg59%/av100  t33:hit2/fill0%/pg100%/av10  t40:hit53/fill1%/pg100%/av22  t50:hit60/fill3%/pg100%/av34  t70:hit65/fill5%/pg100%/av60  t100:hit71/fill10%/pg100%/av68  t150:hit76/fill15%/pg100%/av83  t220:hit79/fill21%/pg89%/av100  t300:hit82/fill27%/pg81%/av100

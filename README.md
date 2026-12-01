@@ -207,7 +207,9 @@ Rules: the error budget is your health bar. Failed requests drain it and the lev
 
 Levels are defined in `src/game/levels.ts` (traffic curve, fault schedule, locked components and parameters, budget) and scoring in `src/game/rules.ts`; the browser and the headless tests share the same rules.
 
-`npm run levels` plays every level twice, once doing nothing and once with a reasonable fix, to check the balance.
+`npm run levels` plays every level twice, once doing nothing and once with a reasonable fix (the chaos level with three fixed seeds). Doing nothing must lose and the fix must win; otherwise it prints FAIL and exits with a non-zero status.
+
+Balance of the chaos level: each attempt draws about seven random faults, and the same fault hurts more late in the level at 800/s, so luck plays a part. Over 40 random seeds the reasonable fix wins about 92% of the time, and doing nothing about 7% (when the faults drawn happen to do almost no harm).
 
 ## Running
 
@@ -218,12 +220,21 @@ npm run build      # produces dist/index.html (a single file you can open direct
 npm run sim        # runs every preset scenario headless and prints the time series (engine regression test)
 npm run sim -- slowdb 200   # one scenario only, 200 simulated seconds
 npm run levels     # level balance test
-npx tsx scripts/check-traffic.ts         # traffic models and multi-source superposition
-npx tsx scripts/check-routing-cache.ts   # split ratios and cache warm-up
-npx tsx scripts/check-calibration.ts     # calibration round trip against a hidden "production"
+npm run check:traffic       # traffic models and multi-source superposition
+npm run check:routing       # split ratios and cache warm-up
+npm run check:calibration   # calibration round trip against a hidden "production"
+npm run verify              # type check + every golden comparison below (about 5 minutes)
+npm run golden -- levels    # one comparison only: sim, traffic, routing, calibration or levels
+npm run golden:update       # after an intended change to the numbers, regenerate the golden files
 ```
 
-Every push to `main` builds the app and deploys it to GitHub Pages through GitHub Actions (`.github/workflows/pages.yml`).
+### Verification and deployment
+
+The simulation scripts all use fixed seeds, so the same code prints the same output line for line every time (on Node 22 and 24 alike). `test/golden/` keeps each script's expected output; `npm run golden` runs the scripts again and compares line by line, masking only wall-clock timings. It fails, printing the lines that differ, when the output changes or when a script itself exits non-zero (calibration check failed, a level rule broken).
+
+When you change the engine, a preset or a level on purpose and the numbers should move, run `npm run golden:update` and commit the updated golden files with the code. The diff of the golden files then shows reviewers exactly which numbers the change moved.
+
+GitHub Actions (`.github/workflows/pages.yml`) runs six checks in parallel on every push and pull request: the type check and the five comparisons above, about 3 minutes of wall-clock time. On a push to `main` the app is built and deployed to GitHub Pages only after all six pass; pull requests are verified, not deployed.
 
 ## Layout
 
@@ -253,6 +264,8 @@ src/ui/              React UI: React Flow canvas, inspector, uPlot charts, capac
   CalibrateDialog.tsx   calibrate from production metrics: CSV input, preview, verification
 examples/            sample calibration CSV
 scripts/run-scenarios.ts   headless scenario runner
+scripts/golden.ts    golden check: runs a script and compares it with test/golden/
+test/golden/         expected output of each check script
 ```
 
 ## Simulation model

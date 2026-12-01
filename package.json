@@ -8,11 +8,17 @@
     "build": "vite build",
     "typecheck": "tsc",
     "sim": "tsx scripts/run-scenarios.ts",
-    "levels": "tsx scripts/play-levels.ts"
+    "levels": "tsx scripts/play-levels.ts",
+    "check:traffic": "tsx scripts/check-traffic.ts",
+    "check:routing": "tsx scripts/check-routing-cache.ts",
+    "check:calibration": "tsx scripts/check-calibration.ts",
+    "golden": "tsx scripts/golden.ts",
+    "golden:update": "tsx scripts/golden.ts all --update",
+    "verify": "tsc && tsx scripts/golden.ts all"
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "dependencies": {
     "@fontsource-variable/archivo": "^5.3.0",
     "@xyflow/react": "^12.12.1",

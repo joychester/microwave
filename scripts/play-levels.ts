@@ -51,7 +51,9 @@ const FIXES: Record<string, Fix> = {
 function play(level: Level, fix?: Fix, seed = 1) {
   const topo = level.make('en');
   fix?.(topo);
-  let s = seed;
+  // spread small seeds out first: with this generator a seed like 1 makes the first draws tiny,
+  // which would always pick the same, unrepresentative first chaos faults
+  let s = (seed * 7919 + 1) % 2147483647;
   const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   const faults = planFaults(level, rand);
   const sim = new Simulator(topo, 3);
@@ -68,6 +70,8 @@ function play(level: Level, fix?: Fix, seed = 1) {
   return { res: finalize(level, run), run, startCost };
 }
 
+// Each level must be lost by doing nothing and won by its reasonable fix; anything else fails the check.
+const problems: string[] = [];
 for (const level of LEVELS) {
   if (process.argv[2] && process.argv[2] !== level.id) continue;
   const seeds = level.chaos ? [1, 7, 42] : [1];
@@ -79,5 +83,13 @@ for (const level of LEVELS) {
       ` t=${run.seconds}s hp=${(res.reliability * 100).toFixed(0)}% lat=${(res.latencyShare * 100).toFixed(0)}% cost=$${res.avgCost.toFixed(2)} (start $${startCost.toFixed(2)}, budget $${level.budget})` +
       `${level.lagGoal ? ` lag=${run.lastLag}` : ''}${level.lossGoal ? ` dropped=${run.dropped}` : ''} reason=${res.reason ?? '-'} (${Date.now() - t0}ms)`,
     );
+    if (fix && !res.won) problems.push(`${level.id} seed ${seed}: the reasonable fix should win but lost (${res.reason})`);
+    if (!fix && res.won) problems.push(`${level.id} seed ${seed}: doing nothing should lose but won`);
   }
 }
+
+if (problems.length) {
+  console.log(`\nFAIL\n${problems.map((p) => `  ${p}`).join('\n')}`);
+  process.exit(1);
+}
+console.log('\nPASS');

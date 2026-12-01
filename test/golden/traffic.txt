@@ -1,0 +1,17 @@
+constant  400 400 400 400 400 400 400
+ramp      100 217 392 742 1092 1442 1500
+step      200 200 400 600 800 1000 1200
+wave      600 1000 600 600 600 600 600
+diurnal   150 250 513 1100 1100 513 150
+replay    220 260 380 700 1100 820 220
++spike    400 400 400 400 400 400 1900 700 400
++burst    400 1200 400 400 400 1200 400 400 1200
++herd     400 400 8 8 1200 933 667 400 400
++noise    438 430 427 423 402 375 395 356 347
+t=10 user=229 batch=21 push=35 -> gw=265 order=91 product=283 pg=233 avail=100.0% p99=610
+t=60 user=434 batch=78 push=35 -> gw=469 order=207 product=542 pg=501 avail=100.0% p99=544
+t=119 user=629 batch=133 push=725 -> gw=2075 order=764 product=2618 pg=431 avail=62.5% p99=3142
+t=125 user=672 batch=170 push=382 -> gw=1333 order=944 product=1331 pg=371 avail=68.8% p99=4045
+t=140 user=615 batch=168 push=50 -> gw=665 order=348 product=844 pg=700 avail=100.0% p99=415
+t=200 user=352 batch=179 push=39 -> gw=390 order=277 product=578 pg=549 avail=100.0% p99=556
+t=280 user=337 batch=238 push=47 -> gw=386 order=356 product=617 pg=692 avail=100.0% p99=729

@@ -289,7 +289,7 @@ export const LEVELS: Level[] = [
     duration: 240,
     slo: { avail: 0.99, p99: 800 },
     budget: 7.0,
-    errorBudgetFactor: 3,
+    errorBudgetFactor: 6,
     traffic: [[0, 500], [60, 500], [180, 800], [240, 800]],
     faults: [],
     chaos: { from: 25, every: [25, 38], telegraph: 5 },
@@ -309,7 +309,7 @@ const CHAOS: { label: Text; spec: Omit<FailureSpec, 'id'> }[] = [
   { label: L('履约服务 2 个实例宕机', 'Two Fulfillment instances crash'), spec: { nodeId: 'fulfill', kind: 'instanceDown', params: { count: 2 }, duration_s: 30, recovery_s: 0 } },
   { label: L('Kafka 消费者崩溃', 'Kafka consumers crash'), spec: { nodeId: 'kafka', kind: 'consumerCrash', params: { count: 3 }, duration_s: 30, recovery_s: 0 } },
   { label: L('商品服务错误率飙升', 'Catalog service error spike'), spec: { nodeId: 'product', kind: 'errorSpike', params: { rate: 0.15 }, duration_s: 20, recovery_s: 0 } },
-  { label: L('Postgres 主从切换', 'Postgres failover'), spec: { nodeId: 'pg', kind: 'failover', params: {}, duration_s: 8, recovery_s: 0 } },
+  { label: L('Postgres 主从切换', 'Postgres failover'), spec: { nodeId: 'pg', kind: 'failover', params: {}, duration_s: 4, recovery_s: 0 } },
 ];
 
 /** All faults for one attempt: fixed ones plus a fresh chaos draw. */

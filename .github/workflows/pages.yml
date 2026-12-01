@@ -1,21 +1,49 @@
-name: Deploy to GitHub Pages
+name: Verify and deploy to GitHub Pages
 
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # Deterministic checks, run in parallel. Each simulation script uses fixed seeds, so its
+  # output must match the copy in test/golden/ (wall-clock timings are masked).
+  # After an intended change: npm run golden:update, and commit the golden files.
+  verify:
+    name: verify (${{ matrix.check }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [typecheck, sim, traffic, routing, calibration, levels]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - if: matrix.check == 'typecheck'
+        run: npm run typecheck
+      - if: matrix.check != 'typecheck'
+        run: npm run golden -- ${{ matrix.check }}
+
   deploy:
+    needs: verify
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

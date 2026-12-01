@@ -1,0 +1,205 @@
+=== analysis ===
+Postgres     λ=  420 util=30% (primary concurrency) R=5.7ms 
+Redis        λ= 1500 util=8% (shards) R=0.8ms 
+Pricing service λ=  650 util=15% (CPU) R=2.7ms 
+Catalog service λ=  500 util=39% (CPU) R=19.4ms 
+Catalog LB   λ=  350 util=0% (—) R=20.5ms 
+Payment provider API λ=   75 util=25% (rate quota) R=194.3ms The provider sets this quota. Raising it means a bigger plan or contract; otherwise throttle callers, cache responses or queue the work
+Fulfillment service λ=  150 util=47% (CPU) R=33.3ms 
+Kafka order events λ=  150 util=85% (consumer capacity) R=4.2ms 
+Orders service λ=  150 util=29% (CPU) R=146.0ms 
+Orders LB    λ=  150 util=0% (—) R=147.1ms 
+API Gateway  λ=  500 util=4% (threads) R=149.5ms 
+User traffic λ=  500 util=0% (—) R=150.1ms 
+bottleneck=Kafka order events maxRps=589 e2e=150.1ms
+
+=== baseline (…ms wall for 200s sim) ===
+t=   1 rps=  498 avail=100.00% p99=   637ms amp=1.00 | gw:u2/cpu0 q0 i2 e1 product:u4/cpu43 q0 i6 e0 order:u20/cpu35 q0 i3 e1 redis:u9/cpu0 q0 i6 hit91 e0 pg:u36/cpu0 q0 i1 c35 e0 kafka:u0/cpu0 q0 i0 lag38 e0 fulfill:u9/cpu47 q0 i3 e0 
+t=  11 rps=  500 avail=100.00% p99=   595ms amp=1.00 | gw:u1/cpu0 q0 i2 e1 product:u3/cpu36 q0 i6 e0 order:u17/cpu30 q0 i3 e1 redis:u8/cpu0 q0 i6 hit92 e0 pg:u29/cpu0 q0 i1 c41 e0 kafka:u0/cpu0 q0 i0 lag26 e0 fulfill:u8/cpu43 q0 i3 e0 
+t=  21 rps=  495 avail=100.00% p99=   609ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u4/cpu42 q0 i6 e0 order:u20/cpu27 q0 i3 e0 redis:u9/cpu0 q0 i6 hit91 e0 pg:u36/cpu0 q0 i1 c41 e0 kafka:u0/cpu0 q0 i0 lag32 e0 fulfill:u10/cpu51 q0 i3 e0 
+t=  31 rps=  488 avail=100.00% p99=   557ms amp=1.00 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu37 q0 i6 e0 order:u17/cpu31 q0 i3 e0 redis:u8/cpu0 q0 i6 hit93 e0 pg:u29/cpu0 q0 i1 c44 e0 kafka:u0/cpu0 q0 i0 lag21 e0 fulfill:u9/cpu45 q0 i3 e0 
+t=  41 rps=  489 avail=100.00% p99=   785ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u3/cpu39 q0 i6 e0 order:u19/cpu36 q0 i3 e0 redis:u8/cpu0 q0 i6 hit92 e0 pg:u31/cpu0 q0 i1 c44 e0 kafka:u0/cpu0 q0 i0 lag13 e0 fulfill:u9/cpu48 q0 i3 e0 
+t=  51 rps=  507 avail=100.00% p99=   605ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u4/cpu41 q0 i6 e0 order:u18/cpu27 q0 i3 e0 redis:u8/cpu0 q0 i6 hit93 e0 pg:u29/cpu0 q0 i1 c44 e0 kafka:u0/cpu0 q0 i0 lag61 e0 fulfill:u10/cpu51 q0 i3 e0 
+t=  61 rps=  496 avail=100.00% p99=   604ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u4/cpu41 q0 i6 e0 order:u19/cpu24 q0 i3 e0 redis:u8/cpu0 q0 i6 hit91 e0 pg:u32/cpu0 q0 i1 c44 e0 kafka:u0/cpu0 q0 i0 lag13 e0 fulfill:u9/cpu45 q0 i3 e0 
+t=  71 rps=  504 avail=100.00% p99=   648ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u3/cpu37 q0 i6 e0 order:u18/cpu23 q0 i3 e0 redis:u8/cpu0 q0 i6 hit92 e0 pg:u31/cpu0 q0 i1 c45 e0 kafka:u0/cpu0 q0 i0 lag22 e0 fulfill:u8/cpu46 q0 i3 e0 
+t=  81 rps=  504 avail=100.00% p99=   703ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u4/cpu43 q0 i6 e0 order:u17/cpu27 q0 i3 e0 redis:u8/cpu0 q0 i6 hit92 e0 pg:u28/cpu0 q0 i1 c45 e0 kafka:u0/cpu0 q0 i0 lag28 e0 fulfill:u9/cpu50 q0 i3 e0 
+t=  91 rps=  490 avail=100.00% p99=   613ms amp=1.00 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu38 q0 i6 e0 order:u14/cpu27 q0 i3 e0 redis:u8/cpu0 q0 i6 hit92 e0 pg:u24/cpu0 q0 i1 c45 e0 kafka:u0/cpu0 q0 i0 lag9 e0 fulfill:u7/cpu38 q0 i3 e0 
+t= 101 rps=  490 avail=100.00% p99=   700ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u3/cpu38 q0 i6 e0 order:u20/cpu32 q0 i3 e0 redis:u7/cpu0 q0 i6 hit93 e0 pg:u28/cpu0 q0 i1 c46 e0 kafka:u0/cpu0 q0 i0 lag28 e0 fulfill:u10/cpu50 q0 i3 e0 
+t= 111 rps=  503 avail=100.00% p99=   707ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u3/cpu40 q0 i6 e0 order:u22/cpu33 q0 i3 e0 redis:u7/cpu0 q0 i6 hit92 e0 pg:u31/cpu0 q0 i1 c46 e0 kafka:u0/cpu0 q0 i0 lag81 e0 fulfill:u10/cpu54 q0 i3 e0 
+t= 121 rps=  508 avail=100.00% p99=   603ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u3/cpu38 q0 i6 e0 order:u19/cpu31 q0 i3 e0 redis:u8/cpu0 q0 i6 hit91 e0 pg:u31/cpu0 q0 i1 c48 e0 kafka:u0/cpu0 q0 i0 lag30 e0 fulfill:u9/cpu50 q0 i3 e0 
+t= 131 rps=  500 avail=100.00% p99=   665ms amp=1.00 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu39 q0 i6 e0 order:u15/cpu28 q0 i3 e0 redis:u8/cpu0 q0 i6 hit91 e0 pg:u31/cpu0 q0 i1 c48 e0 kafka:u0/cpu0 q0 i0 lag30 e0 fulfill:u9/cpu45 q0 i3 e0 
+t= 141 rps=  504 avail=100.00% p99=   664ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u3/cpu37 q0 i6 e0 order:u20/cpu30 q0 i3 e0 redis:u7/cpu0 q0 i6 hit91 e0 pg:u32/cpu0 q0 i1 c48 e0 kafka:u0/cpu0 q0 i0 lag37 e0 fulfill:u9/cpu50 q0 i3 e0 
+t= 151 rps=  498 avail=100.00% p99=   616ms amp=1.00 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu40 q0 i6 e0 order:u16/cpu29 q0 i3 e0 redis:u8/cpu0 q0 i6 hit91 e0 pg:u28/cpu0 q0 i1 c49 e0 kafka:u0/cpu0 q0 i0 lag16 e0 fulfill:u8/cpu44 q0 i3 e0 
+t= 161 rps=  504 avail=100.00% p99=   558ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u3/cpu39 q0 i6 e0 order:u20/cpu28 q0 i3 e0 redis:u8/cpu0 q0 i6 hit91 e0 pg:u35/cpu0 q0 i1 c49 e0 kafka:u0/cpu0 q0 i0 lag48 e0 fulfill:u10/cpu50 q0 i3 e0 
+t= 171 rps=  507 avail=100.00% p99=   606ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u4/cpu42 q0 i6 e0 order:u22/cpu30 q0 i3 e0 redis:u9/cpu0 q0 i6 hit92 e0 pg:u36/cpu0 q0 i1 c49 e0 kafka:u0/cpu0 q0 i0 lag33 e0 fulfill:u9/cpu49 q0 i3 e0 
+t= 181 rps=  502 avail=100.00% p99=   633ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u3/cpu41 q0 i6 e0 order:u20/cpu30 q0 i3 e0 redis:u8/cpu0 q0 i6 hit92 e0 pg:u29/cpu0 q0 i1 c49 e0 kafka:u0/cpu0 q0 i0 lag17 e0 fulfill:u10/cpu52 q0 i3 e0 
+t= 191 rps=  491 avail=100.00% p99=   630ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u3/cpu42 q0 i6 e0 order:u27/cpu33 q0 i3 e0 redis:u8/cpu0 q0 i6 hit91 e0 pg:u36/cpu0 q0 i1 c49 e0 kafka:u0/cpu0 q0 i0 lag34 e0 fulfill:u10/cpu48 q0 i3 e0 
+
+=== Cache warm-up after restart (…ms wall for 200s sim) ===
+t=   1 rps=  498 avail=100.00% p99=   637ms amp=1.00 | gw:u2/cpu0 q0 i2 e1 product:u4/cpu43 q0 i6 e0 order:u20/cpu35 q0 i3 e1 redis:u9/cpu0 q0 i6 hit91 e0 pg:u36/cpu0 q0 i1 c35 e0 kafka:u0/cpu0 q0 i0 lag38 e0 fulfill:u9/cpu47 q0 i3 e0 
+t=  11 rps=  500 avail=100.00% p99=   595ms amp=1.00 | gw:u1/cpu0 q0 i2 e1 product:u3/cpu36 q0 i6 e0 order:u17/cpu30 q0 i3 e1 redis:u8/cpu0 q0 i6 hit92 e0 pg:u29/cpu0 q0 i1 c41 e0 kafka:u0/cpu0 q0 i0 lag26 e0 fulfill:u8/cpu43 q0 i3 e0 
+t=  21 rps=  495 avail=100.00% p99=   609ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u4/cpu42 q0 i6 e0 order:u20/cpu27 q0 i3 e0 redis:u9/cpu0 q0 i6 hit91 e0 pg:u36/cpu0 q0 i1 c41 e0 kafka:u0/cpu0 q0 i0 lag32 e0 fulfill:u10/cpu51 q0 i3 e0 
+t=  31 rps=  488 avail=100.00% p99=   557ms amp=1.00 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu37 q0 i6 e0 order:u17/cpu31 q0 i3 e0 redis:u8/cpu0 q0 i6 hit93 e0 pg:u29/cpu0 q0 i1 c44 e0 kafka:u0/cpu0 q0 i0 lag21 e0 fulfill:u9/cpu45 q0 i3 e0 
+t=  41 rps=  489 avail=100.00% p99=   785ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u3/cpu39 q0 i6 e0 order:u19/cpu36 q0 i3 e0 redis:u8/cpu0 q0 i6 hit92 e0 pg:u31/cpu0 q0 i1 c44 e0 kafka:u0/cpu0 q0 i0 lag13 e0 fulfill:u9/cpu48 q0 i3 e0 
+t=  51 rps=  507 avail=100.00% p99=   605ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u4/cpu41 q0 i6 e0 order:u18/cpu27 q0 i3 e0 redis:u8/cpu0 q0 i6 hit93 e0 pg:u29/cpu0 q0 i1 c44 e0 kafka:u0/cpu0 q0 i0 lag61 e0 fulfill:u10/cpu51 q0 i3 e0 
+t=  61 rps=  492 avail= 99.92% p99=  2075ms amp=1.01 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu39 q0 i6 e0 order:u18/cpu27 q0 i3 e0 redis:u8/cpu0 q0 i6 hit92 e0 pg:u30/cpu0 q0 i1 c165 e0 kafka:u0/cpu0 q0 i0 lag195 e0 fulfill:u10/cpu53 q0 i3 e0 
+t=  71 rps=  505 avail=100.00% p99=   576ms amp=1.00 | gw:u2/cpu0 q0 i2 e1 product:u3/cpu40 q0 i6 e0 order:u19/cpu33 q0 i3 e1 redis:u8/cpu0 q0 i6 hit93 e0 pg:u32/cpu0 q0 i1 c165 e0 kafka:u0/cpu0 q0 i0 lag111 e0 fulfill:u10/cpu52 q0 i3 e0 
+t=  81 rps=  496 avail=100.00% p99=   622ms amp=1.00 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu37 q0 i6 e0 order:u18/cpu24 q0 i3 e0 redis:u8/cpu0 q0 i6 hit92 e0 pg:u29/cpu0 q0 i1 c165 e0 kafka:u0/cpu0 q0 i0 lag43 e0 fulfill:u10/cpu51 q0 i3 e0 
+t=  91 rps=  491 avail=100.00% p99=   746ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u3/cpu37 q0 i6 e0 order:u21/cpu35 q0 i3 e0 redis:u8/cpu0 q0 i6 hit92 e0 pg:u32/cpu0 q0 i1 c165 e0 kafka:u0/cpu0 q0 i0 lag37 e0 fulfill:u9/cpu47 q0 i3 e0 
+t= 101 rps=  497 avail=100.00% p99=   571ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u3/cpu40 q0 i6 e0 order:u20/cpu29 q0 i3 e0 redis:u8/cpu0 q0 i6 hit92 e0 pg:u30/cpu0 q0 i1 c165 e0 kafka:u0/cpu0 q0 i0 lag8 e0 fulfill:u9/cpu46 q0 i3 e0 
+t= 111 rps=  504 avail=100.00% p99=   633ms amp=1.00 | gw:u2/cpu0 q0 i2 e1 product:u3/cpu39 q0 i6 e0 order:u19/cpu29 q0 i3 e1 redis:u8/cpu0 q0 i6 hit92 e0 pg:u26/cpu0 q0 i1 c165 e0 kafka:u0/cpu0 q0 i0 lag36 e0 fulfill:u9/cpu51 q0 i3 e0 
+t= 121 rps=  502 avail=100.00% p99=   658ms amp=1.00 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu36 q0 i6 e0 order:u14/cpu26 q0 i3 e0 redis:u7/cpu0 q0 i6 hit91 e0 pg:u27/cpu0 q0 i1 c165 e0 kafka:u0/cpu0 q0 i0 lag23 e0 fulfill:u8/cpu44 q0 i3 e0 
+t= 131 rps=  490 avail=100.00% p99=   676ms amp=1.00 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu42 q0 i6 e0 order:u17/cpu27 q0 i3 e0 redis:u8/cpu0 q0 i6 hit93 e0 pg:u28/cpu0 q0 i1 c165 e0 kafka:u0/cpu0 q0 i0 lag21 e0 fulfill:u9/cpu47 q0 i3 e0 
+t= 141 rps=  491 avail=100.00% p99=   573ms amp=1.00 | gw:u1/cpu0 q0 i2 e1 product:u3/cpu36 q0 i6 e0 order:u15/cpu38 q0 i3 e1 redis:u8/cpu0 q0 i6 hit92 e0 pg:u29/cpu0 q0 i1 c165 e0 kafka:u0/cpu0 q0 i0 lag10 e0 fulfill:u9/cpu46 q0 i3 e0 
+t= 151 rps=  508 avail=100.00% p99=   609ms amp=1.00 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu38 q0 i6 e0 order:u18/cpu29 q0 i3 e0 redis:u8/cpu0 q0 i6 hit92 e0 pg:u31/cpu0 q0 i1 c165 e0 kafka:u0/cpu0 q0 i0 lag10 e0 fulfill:u8/cpu46 q0 i3 e0 
+t= 161 rps=  498 avail=100.00% p99=   717ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u3/cpu41 q0 i6 e0 order:u18/cpu30 q0 i3 e0 redis:u8/cpu0 q0 i6 hit92 e0 pg:u27/cpu0 q0 i1 c165 e0 kafka:u0/cpu0 q0 i0 lag33 e0 fulfill:u9/cpu45 q0 i3 e0 
+t= 171 rps=  498 avail=100.00% p99=   662ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u3/cpu40 q0 i6 e0 order:u20/cpu28 q0 i3 e0 redis:u7/cpu0 q0 i6 hit92 e0 pg:u30/cpu0 q0 i1 c165 e0 kafka:u0/cpu0 q0 i0 lag38 e0 fulfill:u9/cpu50 q0 i3 e0 
+t= 181 rps=  503 avail=100.00% p99=   641ms amp=1.00 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu38 q0 i6 e0 order:u16/cpu28 q0 i3 e0 redis:u8/cpu0 q0 i6 hit92 e0 pg:u26/cpu0 q0 i1 c165 e0 kafka:u0/cpu0 q0 i0 lag25 e0 fulfill:u9/cpu48 q0 i3 e0 
+t= 191 rps=  493 avail=100.00% p99=   595ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u3/cpu34 q0 i6 e0 order:u19/cpu23 q0 i3 e0 redis:u7/cpu0 q0 i6 hit93 e0 pg:u27/cpu0 q0 i1 c165 e0 kafka:u0/cpu0 q0 i0 lag15 e0 fulfill:u8/cpu44 q0 i3 e0 
+  [60s] Fault injected: Redis, cache flush (stampede) for 2s
+  [62s] Fault ended: Redis, cache flush (stampede)
+
+=== Cache stampede (…ms wall for 200s sim) ===
+t=   1 rps=  498 avail=100.00% p99=   637ms amp=1.00 | gw:u2/cpu0 q0 i2 e1 product:u4/cpu43 q0 i6 e0 order:u20/cpu35 q0 i3 e1 redis:u9/cpu0 q0 i6 hit91 e0 pg:u36/cpu0 q0 i1 c35 e0 kafka:u0/cpu0 q0 i0 lag38 e0 fulfill:u9/cpu47 q0 i3 e0 
+t=  11 rps=  500 avail=100.00% p99=   595ms amp=1.00 | gw:u1/cpu0 q0 i2 e1 product:u3/cpu36 q0 i6 e0 order:u17/cpu30 q0 i3 e1 redis:u8/cpu0 q0 i6 hit92 e0 pg:u29/cpu0 q0 i1 c41 e0 kafka:u0/cpu0 q0 i0 lag26 e0 fulfill:u8/cpu43 q0 i3 e0 
+t=  21 rps=  495 avail=100.00% p99=   609ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u4/cpu42 q0 i6 e0 order:u20/cpu27 q0 i3 e0 redis:u9/cpu0 q0 i6 hit91 e0 pg:u36/cpu0 q0 i1 c41 e0 kafka:u0/cpu0 q0 i0 lag32 e0 fulfill:u10/cpu51 q0 i3 e0 
+t=  31 rps=  488 avail=100.00% p99=   557ms amp=1.00 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu37 q0 i6 e0 order:u17/cpu31 q0 i3 e0 redis:u8/cpu0 q0 i6 hit93 e0 pg:u29/cpu0 q0 i1 c44 e0 kafka:u0/cpu0 q0 i0 lag21 e0 fulfill:u9/cpu45 q0 i3 e0 
+t=  41 rps=  489 avail=100.00% p99=   785ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u3/cpu39 q0 i6 e0 order:u19/cpu36 q0 i3 e0 redis:u8/cpu0 q0 i6 hit92 e0 pg:u31/cpu0 q0 i1 c44 e0 kafka:u0/cpu0 q0 i0 lag13 e0 fulfill:u9/cpu48 q0 i3 e0 
+t=  51 rps=  507 avail=100.00% p99=   605ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u4/cpu41 q0 i6 e0 order:u18/cpu27 q0 i3 e0 redis:u8/cpu0 q0 i6 hit93 e0 pg:u29/cpu0 q0 i1 c44 e0 kafka:u0/cpu0 q0 i0 lag61 e0 fulfill:u10/cpu51 q0 i3 e0 
+t=  61 rps=  446 avail= 22.22% p99=  4045ms amp=1.16 | gw:u26/cpu0 q0 i2 e926 product:u100/cpu33 q598 i6 e1131 order:u66/cpu62 q0 i3 e293 redis:u12/cpu0 q0 i6 hit3 e0 pg:u100/cpu0 q112 i1 c153 e0 kafka:u0/cpu0 q0 i0 lag0 e0 fulfill:u0/cpu0 q0 i3 e0 rejected=327,timeout=131
+t=  71 rps=  508 avail= 10.01% p99=  4050ms amp=1.18 | gw:u26/cpu0 q0 i2 e838 product:u100/cpu38 q597 i6 e1011 order:u69/cpu57 q0 i3 e262 redis:u13/cpu0 q0 i6 hit12 e0 pg:u100/cpu0 q112 i1 c153 e0 kafka:u0/cpu0 q0 i0 lag0 e0 fulfill:u0/cpu0 q0 i3 e0 rejected=303,timeout=81
+t=  81 rps=  502 avail= 32.39% p99=  4040ms amp=1.17 | gw:u26/cpu0 q0 i2 e672 product:u100/cpu41 q597 i6 e913 order:u76/cpu57 q0 i3 e278 redis:u13/cpu0 q0 i6 hit20 e0 pg:u100/cpu0 q112 i1 c153 e0 kafka:u0/cpu0 q0 i0 lag0 e0 fulfill:u0/cpu0 q0 i3 e0 timeout=58,rejected=239
+t=  91 rps=  503 avail= 46.41% p99=  3954ms amp=1.15 | gw:u27/cpu0 q0 i2 e597 product:u100/cpu46 q595 i6 e892 order:u97/cpu53 q0 i3 e305 redis:u15/cpu0 q0 i6 hit28 e0 pg:u100/cpu0 q112 i1 c153 e0 kafka:u0/cpu0 q0 i0 lag0 e0 fulfill:u0/cpu0 q0 i3 e0 rejected=207,timeout=45
+t= 101 rps=  516 avail= 49.36% p99=  1901ms amp=1.15 | gw:u27/cpu0 q0 i2 e518 product:u100/cpu47 q595 i6 e711 order:u100/cpu49 q42 i3 e274 redis:u15/cpu0 q0 i6 hit35 e0 pg:u100/cpu0 q111 i1 c153 e0 kafka:u0/cpu0 q0 i0 lag0 e0 fulfill:u0/cpu0 q0 i3 e0 rejected=150,timeout=55
+t= 111 rps=  483 avail= 61.68% p99=  3573ms amp=1.12 | gw:u41/cpu0 q0 i2 e451 product:u100/cpu51 q589 i6 e202 order:u100/cpu33 q298 i3 e355 redis:u16/cpu0 q0 i6 hit40 e0 pg:u100/cpu0 q111 i1 c153 e0 kafka:u0/cpu0 q0 i0 lag0 e0 fulfill:u0/cpu0 q0 i3 e0 rejected=132,timeout=65
+t= 121 rps=  542 avail= 67.72% p99=  4050ms amp=1.08 | gw:u25/cpu0 q0 i2 e300 product:u98/cpu60 q172 i6 e0 order:u100/cpu26 q300 i3 e270 redis:u17/cpu0 q1 i6 hit48 e0 pg:u100/cpu0 q120 i1 c153 e0 kafka:u0/cpu0 q0 i0 lag3 e0 fulfill:u7/cpu11 q0 i3 e0 rejected=86,timeout=57
+t= 131 rps=  542 avail= 88.14% p99=  4051ms amp=1.03 | gw:u3/cpu0 q0 i2 e2 product:u7/cpu43 q0 i6 e0 order:u30/cpu34 q0 i3 e1 redis:u12/cpu0 q0 i6 hit57 e0 pg:u90/cpu0 q0 i1 c189 e0 kafka:u0/cpu0 q0 i0 lag1293 e0 fulfill:u10/cpu43 q0 i3 e0 
+t= 141 rps=  494 avail=100.00% p99=   639ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u4/cpu41 q0 i6 e0 order:u20/cpu30 q0 i3 e0 redis:u10/cpu0 q0 i6 hit65 e0 pg:u59/cpu0 q0 i1 c189 e0 kafka:u0/cpu0 q0 i0 lag1225 e0 fulfill:u10/cpu52 q0 i3 e0 
+t= 151 rps=  484 avail=100.00% p99=   666ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u4/cpu40 q0 i6 e0 order:u19/cpu28 q0 i3 e0 redis:u9/cpu0 q0 i6 hit74 e0 pg:u54/cpu0 q0 i1 c189 e0 kafka:u0/cpu0 q0 i0 lag1127 e0 fulfill:u10/cpu50 q0 i3 e0 
+t= 161 rps=  501 avail=100.00% p99=   671ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u4/cpu39 q0 i6 e0 order:u25/cpu31 q0 i3 e0 redis:u9/cpu0 q0 i6 hit81 e0 pg:u46/cpu0 q0 i1 c189 e0 kafka:u0/cpu0 q0 i0 lag1053 e0 fulfill:u10/cpu50 q0 i3 e0 
+t= 171 rps=  485 avail=100.00% p99=   676ms amp=1.00 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu39 q0 i6 e0 order:u18/cpu32 q0 i3 e0 redis:u8/cpu0 q0 i6 hit87 e0 pg:u35/cpu0 q0 i1 c189 e0 kafka:u0/cpu0 q0 i0 lag924 e0 fulfill:u10/cpu50 q0 i3 e0 
+t= 181 rps=  502 avail=100.00% p99=   657ms amp=1.00 | gw:u2/cpu0 q0 i2 e2 product:u3/cpu39 q0 i6 e0 order:u18/cpu24 q0 i3 e2 redis:u8/cpu0 q0 i6 hit92 e0 pg:u31/cpu0 q0 i1 c189 e0 kafka:u0/cpu0 q0 i0 lag714 e0 fulfill:u10/cpu52 q0 i3 e0 
+t= 191 rps=  501 avail=100.00% p99=   594ms amp=1.00 | gw:u2/cpu0 q0 i2 e1 product:u3/cpu42 q0 i6 e0 order:u20/cpu30 q0 i3 e1 redis:u8/cpu0 q0 i6 hit93 e0 pg:u32/cpu0 q0 i1 c189 e0 kafka:u0/cpu0 q0 i0 lag668 e0 fulfill:u10/cpu51 q0 i3 e0 
+  [60s] Fault injected: Redis, cache flush (stampede) for 5s
+  [65s] Fault ended: Redis, cache flush (stampede), recovering over 120s
+
+=== Slow queries exhaust threads (…ms wall for 200s sim) ===
+t=   1 rps=  498 avail=100.00% p99=   637ms amp=1.00 | gw:u2/cpu0 q0 i2 e1 product:u4/cpu43 q0 i6 e0 order:u20/cpu35 q0 i3 e1 redis:u9/cpu0 q0 i6 hit91 e0 pg:u36/cpu0 q0 i1 c35 e0 kafka:u0/cpu0 q0 i0 lag38 e0 fulfill:u9/cpu47 q0 i3 e0 
+t=  11 rps=  500 avail=100.00% p99=   595ms amp=1.00 | gw:u1/cpu0 q0 i2 e1 product:u3/cpu36 q0 i6 e0 order:u17/cpu30 q0 i3 e1 redis:u8/cpu0 q0 i6 hit92 e0 pg:u29/cpu0 q0 i1 c41 e0 kafka:u0/cpu0 q0 i0 lag26 e0 fulfill:u8/cpu43 q0 i3 e0 
+t=  21 rps=  495 avail=100.00% p99=   609ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u4/cpu42 q0 i6 e0 order:u20/cpu27 q0 i3 e0 redis:u9/cpu0 q0 i6 hit91 e0 pg:u36/cpu0 q0 i1 c41 e0 kafka:u0/cpu0 q0 i0 lag32 e0 fulfill:u10/cpu51 q0 i3 e0 
+t=  31 rps=  488 avail=100.00% p99=   557ms amp=1.00 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu37 q0 i6 e0 order:u17/cpu31 q0 i3 e0 redis:u8/cpu0 q0 i6 hit93 e0 pg:u29/cpu0 q0 i1 c44 e0 kafka:u0/cpu0 q0 i0 lag21 e0 fulfill:u9/cpu45 q0 i3 e0 
+t=  41 rps=  489 avail=100.00% p99=   785ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u3/cpu39 q0 i6 e0 order:u19/cpu36 q0 i3 e0 redis:u8/cpu0 q0 i6 hit92 e0 pg:u31/cpu0 q0 i1 c44 e0 kafka:u0/cpu0 q0 i0 lag13 e0 fulfill:u9/cpu48 q0 i3 e0 
+t=  51 rps=  507 avail=100.00% p99=   605ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u4/cpu41 q0 i6 e0 order:u18/cpu27 q0 i3 e0 redis:u8/cpu0 q0 i6 hit93 e0 pg:u29/cpu0 q0 i1 c44 e0 kafka:u0/cpu0 q0 i0 lag61 e0 fulfill:u10/cpu51 q0 i3 e0 
+t=  61 rps=  499 avail= 67.98% p99=  1612ms amp=1.05 | gw:u5/cpu0 q0 i2 e409 product:u11/cpu69 q0 i6 e181 order:u64/cpu59 q0 i3 e325 redis:u11/cpu0 q0 i6 hit92 e181 pg:u100/cpu0 q192 i1 c156 e418 kafka:u0/cpu0 q0 i0 lag13 e0 fulfill:u2/cpu1 q0 i3 e5 too_many_connections=146,timeout=29
+t=  71 rps=  496 avail= 66.51% p99=  1382ms amp=1.05 | gw:u5/cpu0 q0 i2 e398 product:u9/cpu60 q0 i6 e164 order:u63/cpu60 q0 i3 e311 redis:u11/cpu0 q0 i6 hit93 e164 pg:u100/cpu0 q191 i1 c156 e388 kafka:u0/cpu0 q0 i0 lag0 e0 fulfill:u0/cpu0 q0 i3 e0 timeout=30,too_many_connections=143
+t=  81 rps=  509 avail= 66.33% p99=  1472ms amp=1.05 | gw:u4/cpu0 q0 i2 e400 product:u10/cpu66 q0 i6 e174 order:u56/cpu60 q0 i3 e316 redis:u11/cpu0 q0 i6 hit92 e174 pg:u100/cpu0 q192 i1 c156 e424 kafka:u0/cpu0 q0 i0 lag0 e0 fulfill:u0/cpu0 q0 i3 e0 too_many_connections=149,timeout=21
+t=  91 rps=  491 avail= 66.07% p99=  1540ms amp=1.05 | gw:u5/cpu0 q0 i2 e373 product:u14/cpu61 q0 i6 e178 order:u58/cpu57 q0 i3 e278 redis:u10/cpu0 q0 i6 hit92 e178 pg:u100/cpu0 q192 i1 c156 e358 kafka:u0/cpu0 q0 i0 lag0 e0 fulfill:u0/cpu0 q0 i3 e0 too_many_connections=123,timeout=34
+t= 101 rps=  497 avail= 66.06% p99=  1467ms amp=1.05 | gw:u5/cpu0 q0 i2 e388 product:u11/cpu63 q0 i6 e181 order:u63/cpu58 q0 i3 e297 redis:u11/cpu0 q0 i6 hit91 e182 pg:u100/cpu0 q192 i1 c156 e403 kafka:u0/cpu0 q0 i0 lag0 e0 fulfill:u0/cpu0 q0 i3 e0 too_many_connections=134,timeout=28
+t= 111 rps=  493 avail= 67.03% p99=  1531ms amp=1.05 | gw:u5/cpu0 q0 i2 e370 product:u10/cpu65 q0 i6 e171 order:u63/cpu61 q0 i3 e272 redis:u11/cpu0 q0 i6 hit92 e171 pg:u100/cpu0 q192 i1 c156 e377 kafka:u0/cpu0 q0 i0 lag0 e0 fulfill:u0/cpu0 q0 i3 e0 too_many_connections=129,timeout=15
+t= 121 rps=  519 avail= 99.83% p99=  1208ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u3/cpu38 q0 i6 e0 order:u19/cpu33 q0 i3 e0 redis:u7/cpu0 q0 i6 hit93 e0 pg:u29/cpu0 q0 i1 c156 e0 kafka:u0/cpu0 q0 i0 lag98 e0 fulfill:u10/cpu48 q0 i3 e0 
+t= 131 rps=  501 avail=100.00% p99=   548ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u3/cpu40 q0 i6 e0 order:u19/cpu33 q0 i3 e0 redis:u8/cpu0 q0 i6 hit92 e0 pg:u29/cpu0 q0 i1 c156 e0 kafka:u0/cpu0 q0 i0 lag56 e0 fulfill:u9/cpu48 q0 i3 e0 
+t= 141 rps=  523 avail=100.00% p99=   564ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u4/cpu42 q0 i6 e0 order:u21/cpu31 q0 i3 e0 redis:u9/cpu0 q0 i6 hit92 e0 pg:u34/cpu0 q0 i1 c156 e0 kafka:u0/cpu0 q0 i0 lag33 e0 fulfill:u10/cpu51 q0 i3 e0 
+t= 151 rps=  509 avail=100.00% p99=   611ms amp=1.00 | gw:u2/cpu0 q0 i2 e1 product:u4/cpu44 q0 i6 e0 order:u18/cpu29 q0 i3 e1 redis:u8/cpu0 q0 i6 hit92 e0 pg:u29/cpu0 q0 i1 c156 e0 kafka:u0/cpu0 q0 i0 lag11 e0 fulfill:u8/cpu43 q0 i3 e0 
+t= 161 rps=  488 avail=100.00% p99=   669ms amp=1.00 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu41 q0 i6 e0 order:u17/cpu34 q0 i3 e0 redis:u8/cpu0 q0 i6 hit92 e0 pg:u27/cpu0 q0 i1 c157 e0 kafka:u0/cpu0 q0 i0 lag6 e0 fulfill:u8/cpu43 q0 i3 e0 
+t= 171 rps=  513 avail=100.00% p99=   615ms amp=1.00 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu41 q0 i6 e0 order:u16/cpu30 q0 i3 e0 redis:u8/cpu0 q0 i6 hit93 e0 pg:u28/cpu0 q0 i1 c157 e0 kafka:u0/cpu0 q0 i0 lag27 e0 fulfill:u10/cpu51 q0 i3 e0 
+t= 181 rps=  511 avail=100.00% p99=   654ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u4/cpu44 q0 i6 e0 order:u18/cpu27 q0 i3 e0 redis:u9/cpu0 q0 i6 hit92 e0 pg:u28/cpu0 q0 i1 c157 e0 kafka:u0/cpu0 q0 i0 lag21 e0 fulfill:u10/cpu49 q0 i3 e0 
+t= 191 rps=  494 avail=100.00% p99=   675ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u3/cpu38 q0 i6 e0 order:u19/cpu30 q0 i3 e0 redis:u7/cpu0 q0 i6 hit91 e0 pg:u30/cpu0 q0 i1 c157 e0 kafka:u0/cpu0 q0 i0 lag10 e0 fulfill:u9/cpu48 q0 i3 e0 
+  [60s] Fault injected: Postgres, slow queries for 60s
+  [120s] Fault ended: Postgres, slow queries
+
+=== Retry storm (…ms wall for 200s sim) ===
+t=   1 rps=  498 avail=100.00% p99=   637ms amp=1.00 | gw:u2/cpu0 q0 i2 e1 product:u4/cpu43 q0 i6 e0 order:u20/cpu35 q0 i3 e1 redis:u9/cpu0 q0 i6 hit91 e0 pg:u36/cpu0 q0 i1 c35 e0 kafka:u0/cpu0 q0 i0 lag38 e0 fulfill:u9/cpu47 q0 i3 e0 
+t=  11 rps=  500 avail=100.00% p99=   595ms amp=1.00 | gw:u1/cpu0 q0 i2 e1 product:u3/cpu36 q0 i6 e0 order:u17/cpu30 q0 i3 e1 redis:u8/cpu0 q0 i6 hit92 e0 pg:u29/cpu0 q0 i1 c41 e0 kafka:u0/cpu0 q0 i0 lag26 e0 fulfill:u8/cpu43 q0 i3 e0 
+t=  21 rps=  495 avail=100.00% p99=   609ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u4/cpu42 q0 i6 e0 order:u20/cpu27 q0 i3 e0 redis:u9/cpu0 q0 i6 hit91 e0 pg:u36/cpu0 q0 i1 c41 e0 kafka:u0/cpu0 q0 i0 lag32 e0 fulfill:u10/cpu51 q0 i3 e0 
+t=  31 rps=  488 avail=100.00% p99=   557ms amp=1.00 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu37 q0 i6 e0 order:u17/cpu31 q0 i3 e0 redis:u8/cpu0 q0 i6 hit93 e0 pg:u29/cpu0 q0 i1 c44 e0 kafka:u0/cpu0 q0 i0 lag21 e0 fulfill:u9/cpu45 q0 i3 e0 
+t=  41 rps=  489 avail=100.00% p99=   785ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u3/cpu39 q0 i6 e0 order:u19/cpu36 q0 i3 e0 redis:u8/cpu0 q0 i6 hit92 e0 pg:u31/cpu0 q0 i1 c44 e0 kafka:u0/cpu0 q0 i0 lag13 e0 fulfill:u9/cpu48 q0 i3 e0 
+t=  51 rps=  507 avail=100.00% p99=   605ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u4/cpu41 q0 i6 e0 order:u18/cpu27 q0 i3 e0 redis:u8/cpu0 q0 i6 hit93 e0 pg:u29/cpu0 q0 i1 c44 e0 kafka:u0/cpu0 q0 i0 lag61 e0 fulfill:u10/cpu51 q0 i3 e0 
+t=  61 rps=  453 avail= 37.78% p99=  4044ms amp=1.17 | gw:u24/cpu0 q0 i2 e972 product:u100/cpu100 q596 i6 e1159 order:u71/cpu59 q0 i3 e311 redis:u7/cpu0 q0 i6 hit92 e0 pg:u8/cpu0 q0 i1 c44 e0 kafka:u0/cpu0 q0 i0 lag0 e0 fulfill:u0/cpu0 q0 i3 e0 rejected=351,timeout=132
+t=  71 rps=  499 avail=  8.93% p99=  4048ms amp=1.22 | gw:u24/cpu0 q0 i2 e896 product:u100/cpu100 q598 i6 e1139 order:u72/cpu58 q0 i3 e323 redis:u6/cpu0 q0 i6 hit93 e0 pg:u6/cpu0 q0 i1 c44 e0 kafka:u0/cpu0 q0 i0 lag0 e0 fulfill:u0/cpu0 q0 i3 e0 rejected=333,timeout=115
+t=  81 rps=  498 avail=  6.76% p99=  4049ms amp=1.23 | gw:u25/cpu0 q0 i2 e835 product:u100/cpu100 q598 i6 e1023 order:u66/cpu51 q0 i3 e276 redis:u7/cpu0 q0 i6 hit93 e0 pg:u7/cpu0 q0 i1 c44 e0 kafka:u0/cpu0 q0 i0 lag0 e0 fulfill:u0/cpu0 q0 i3 e0 rejected=291,timeout=115
+t=  91 rps=  487 avail= 13.93% p99=  4051ms amp=1.21 | gw:u26/cpu0 q0 i2 e986 product:u100/cpu100 q599 i6 e1210 order:u69/cpu67 q0 i3 e304 redis:u7/cpu0 q0 i6 hit91 e0 pg:u9/cpu0 q0 i1 c44 e0 kafka:u0/cpu0 q0 i0 lag0 e0 fulfill:u0/cpu0 q0 i3 e0 timeout=102,rejected=374
+t= 101 rps=  543 avail= 50.19% p99=  4049ms amp=1.13 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu37 q0 i6 e0 order:u16/cpu25 q0 i3 e0 redis:u7/cpu0 q0 i6 hit92 e0 pg:u31/cpu0 q0 i1 c50 e0 kafka:u0/cpu0 q0 i0 lag135 e0 fulfill:u10/cpu51 q0 i3 e0 
+t= 111 rps=  499 avail=100.00% p99=   593ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u3/cpu39 q0 i6 e0 order:u18/cpu27 q0 i3 e0 redis:u7/cpu0 q0 i6 hit91 e0 pg:u27/cpu0 q0 i1 c50 e0 kafka:u0/cpu0 q0 i0 lag14 e0 fulfill:u8/cpu44 q0 i3 e0 
+t= 121 rps=  500 avail=100.00% p99=   601ms amp=1.00 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu37 q0 i6 e0 order:u17/cpu21 q0 i3 e0 redis:u7/cpu0 q0 i6 hit92 e0 pg:u28/cpu0 q0 i1 c50 e0 kafka:u0/cpu0 q0 i0 lag9 e0 fulfill:u8/cpu42 q0 i3 e0 
+t= 131 rps=  511 avail=100.00% p99=   789ms amp=1.00 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu39 q0 i6 e0 order:u17/cpu27 q0 i3 e0 redis:u8/cpu0 q0 i6 hit92 e0 pg:u32/cpu0 q0 i1 c50 e0 kafka:u0/cpu0 q0 i0 lag16 e0 fulfill:u8/cpu41 q0 i3 e0 
+t= 141 rps=  495 avail=100.00% p99=   604ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u3/cpu39 q0 i6 e0 order:u18/cpu27 q0 i3 e0 redis:u8/cpu0 q0 i6 hit91 e0 pg:u32/cpu0 q0 i1 c50 e0 kafka:u0/cpu0 q0 i0 lag25 e0 fulfill:u8/cpu45 q0 i3 e0 
+t= 151 rps=  511 avail=100.00% p99=   578ms amp=1.00 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu40 q0 i6 e0 order:u18/cpu26 q0 i3 e0 redis:u8/cpu0 q0 i6 hit92 e0 pg:u35/cpu0 q0 i1 c50 e0 kafka:u0/cpu0 q0 i0 lag20 e0 fulfill:u9/cpu46 q0 i3 e0 
+t= 161 rps=  488 avail=100.00% p99=   608ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u3/cpu36 q0 i6 e0 order:u19/cpu30 q0 i3 e0 redis:u8/cpu0 q0 i6 hit91 e0 pg:u32/cpu0 q0 i1 c50 e0 kafka:u0/cpu0 q0 i0 lag12 e0 fulfill:u8/cpu44 q0 i3 e0 
+t= 171 rps=  491 avail=100.00% p99=   734ms amp=1.00 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu41 q0 i6 e0 order:u16/cpu31 q0 i3 e0 redis:u7/cpu0 q0 i6 hit93 e0 pg:u28/cpu0 q0 i1 c50 e0 kafka:u0/cpu0 q0 i0 lag16 e0 fulfill:u8/cpu43 q0 i3 e0 
+t= 181 rps=  498 avail=100.00% p99=   818ms amp=1.00 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu40 q0 i6 e0 order:u17/cpu29 q0 i3 e0 redis:u8/cpu0 q0 i6 hit92 e0 pg:u28/cpu0 q0 i1 c50 e0 kafka:u0/cpu0 q0 i0 lag15 e0 fulfill:u9/cpu49 q0 i3 e0 
+t= 191 rps=  510 avail=100.00% p99=   827ms amp=1.00 | gw:u2/cpu0 q0 i2 e1 product:u4/cpu42 q0 i6 e0 order:u18/cpu31 q0 i3 e1 redis:u8/cpu0 q0 i6 hit91 e0 pg:u31/cpu0 q0 i1 c50 e0 kafka:u0/cpu0 q0 i0 lag19 e0 fulfill:u9/cpu46 q0 i3 e0 
+  [60s] Fault injected: Catalog service, slowdown for 45s
+  [105s] Fault ended: Catalog service, slowdown
+
+=== Surge and consumer lag (…ms wall for 200s sim) ===
+t=   1 rps=  498 avail=100.00% p99=   637ms amp=1.00 | gw:u2/cpu0 q0 i2 e1 product:u4/cpu43 q0 i6 e0 order:u20/cpu35 q0 i3 e1 redis:u9/cpu0 q0 i6 hit91 e0 pg:u36/cpu0 q0 i1 c35 e0 kafka:u0/cpu0 q0 i0 lag38 e0 fulfill:u9/cpu47 q0 i3 e0 
+t=  11 rps=  500 avail=100.00% p99=   595ms amp=1.00 | gw:u1/cpu0 q0 i2 e1 product:u3/cpu36 q0 i6 e0 order:u17/cpu30 q0 i3 e1 redis:u8/cpu0 q0 i6 hit92 e0 pg:u29/cpu0 q0 i1 c41 e0 kafka:u0/cpu0 q0 i0 lag26 e0 fulfill:u8/cpu43 q0 i3 e0 
+t=  21 rps=  495 avail=100.00% p99=   609ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u4/cpu42 q0 i6 e0 order:u20/cpu27 q0 i3 e0 redis:u9/cpu0 q0 i6 hit91 e0 pg:u36/cpu0 q0 i1 c41 e0 kafka:u0/cpu0 q0 i0 lag32 e0 fulfill:u10/cpu51 q0 i3 e0 
+t=  31 rps=  488 avail=100.00% p99=   557ms amp=1.00 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu37 q0 i6 e0 order:u17/cpu31 q0 i3 e0 redis:u8/cpu0 q0 i6 hit93 e0 pg:u29/cpu0 q0 i1 c44 e0 kafka:u0/cpu0 q0 i0 lag21 e0 fulfill:u9/cpu45 q0 i3 e0 
+t=  41 rps=  489 avail=100.00% p99=   785ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u3/cpu39 q0 i6 e0 order:u19/cpu36 q0 i3 e0 redis:u8/cpu0 q0 i6 hit92 e0 pg:u31/cpu0 q0 i1 c44 e0 kafka:u0/cpu0 q0 i0 lag13 e0 fulfill:u9/cpu48 q0 i3 e0 
+t=  51 rps=  507 avail=100.00% p99=   605ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u4/cpu41 q0 i6 e0 order:u18/cpu27 q0 i3 e0 redis:u8/cpu0 q0 i6 hit93 e0 pg:u29/cpu0 q0 i1 c44 e0 kafka:u0/cpu0 q0 i0 lag61 e0 fulfill:u10/cpu51 q0 i3 e0 
+t=  61 rps=  999 avail=100.00% p99=   563ms amp=1.00 | gw:u4/cpu0 q0 i2 e2 product:u10/cpu82 q0 i6 e0 order:u48/cpu74 q0 i3 e2 redis:u17/cpu0 q0 i6 hit93 e0 pg:u56/cpu0 q0 i1 c53 e0 kafka:u0/cpu0 q0 i0 lag1500 e0 fulfill:u10/cpu52 q0 i3 e0 
+t=  71 rps= 1005 avail=100.00% p99=   570ms amp=1.00 | gw:u4/cpu0 q0 i2 e1 product:u12/cpu82 q0 i6 e0 order:u45/cpu61 q0 i3 e1 redis:u16/cpu0 q0 i6 hit92 e0 pg:u48/cpu0 q0 i1 c56 e0 kafka:u0/cpu0 q0 i0 lag2954 e0 fulfill:u10/cpu54 q0 i3 e0 
+t=  81 rps=  997 avail=100.00% p99=   599ms amp=1.00 | gw:u4/cpu0 q0 i2 e0 product:u10/cpu79 q0 i6 e0 order:u41/cpu72 q0 i3 e0 redis:u16/cpu0 q0 i6 hit92 e0 pg:u55/cpu0 q0 i1 c56 e0 kafka:u0/cpu0 q0 i0 lag4337 e0 fulfill:u10/cpu51 q0 i3 e0 
+t=  91 rps= 1016 avail=100.00% p99=   557ms amp=1.00 | gw:u4/cpu0 q0 i2 e0 product:u10/cpu78 q0 i6 e0 order:u44/cpu67 q0 i3 e0 redis:u15/cpu0 q0 i6 hit92 e0 pg:u56/cpu0 q0 i1 c56 e0 kafka:u0/cpu0 q0 i0 lag5853 e0 fulfill:u10/cpu52 q0 i3 e0 
+t= 101 rps=  989 avail=100.00% p99=   631ms amp=1.00 | gw:u4/cpu0 q0 i2 e0 product:u9/cpu79 q0 i6 e0 order:u43/cpu63 q0 i3 e0 redis:u15/cpu0 q0 i6 hit91 e0 pg:u57/cpu0 q0 i1 c57 e0 kafka:u0/cpu0 q0 i0 lag7221 e0 fulfill:u10/cpu52 q0 i3 e0 
+t= 111 rps=  989 avail=100.00% p99=   596ms amp=1.00 | gw:u4/cpu0 q0 i2 e0 product:u10/cpu83 q0 i6 e0 order:u40/cpu57 q0 i3 e0 redis:u16/cpu0 q0 i6 hit93 e0 pg:u53/cpu0 q0 i1 c58 e0 kafka:u0/cpu0 q0 i0 lag8564 e0 fulfill:u10/cpu49 q0 i3 e0 
+t= 121 rps=  993 avail=100.00% p99=   553ms amp=1.00 | gw:u4/cpu0 q0 i2 e0 product:u10/cpu81 q0 i6 e0 order:u42/cpu64 q0 i3 e0 redis:u16/cpu0 q0 i6 hit92 e0 pg:u59/cpu0 q0 i1 c58 e0 kafka:u0/cpu0 q0 i0 lag9911 e0 fulfill:u10/cpu49 q0 i3 e0 
+t= 131 rps= 1007 avail=100.00% p99=   596ms amp=1.00 | gw:u4/cpu0 q0 i2 e0 product:u10/cpu80 q0 i6 e0 order:u44/cpu66 q0 i3 e0 redis:u16/cpu0 q1 i6 hit92 e0 pg:u57/cpu0 q0 i1 c59 e0 kafka:u0/cpu0 q0 i0 lag11371 e0 fulfill:u10/cpu51 q0 i3 e0 
+t= 141 rps= 1023 avail=100.00% p99=   665ms amp=1.00 | gw:u3/cpu0 q0 i2 e0 product:u8/cpu74 q0 i6 e0 order:u39/cpu56 q0 i3 e0 redis:u15/cpu0 q0 i6 hit92 e0 pg:u57/cpu0 q0 i1 c59 e0 kafka:u0/cpu0 q0 i0 lag12904 e0 fulfill:u10/cpu51 q0 i3 e0 
+t= 151 rps=  502 avail=100.00% p99=   679ms amp=1.00 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu38 q0 i6 e0 order:u17/cpu31 q0 i3 e0 redis:u8/cpu0 q1 i6 hit92 e0 pg:u28/cpu0 q0 i1 c59 e0 kafka:u0/cpu0 q0 i0 lag12760 e0 fulfill:u10/cpu50 q0 i3 e0 
+t= 161 rps=  498 avail=100.00% p99=   558ms amp=1.00 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu39 q0 i6 e0 order:u16/cpu25 q0 i3 e0 redis:u7/cpu0 q0 i6 hit92 e0 pg:u25/cpu0 q0 i1 c59 e0 kafka:u0/cpu0 q0 i0 lag12607 e0 fulfill:u10/cpu53 q0 i3 e0 
+t= 171 rps=  509 avail=100.00% p99=   522ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u3/cpu42 q0 i6 e0 order:u18/cpu27 q0 i3 e0 redis:u8/cpu0 q0 i6 hit92 e0 pg:u29/cpu0 q0 i1 c59 e0 kafka:u0/cpu0 q0 i0 lag12439 e0 fulfill:u10/cpu53 q0 i3 e0 
+t= 181 rps=  502 avail=100.00% p99=   597ms amp=1.00 | gw:u1/cpu0 q0 i2 e1 product:u3/cpu38 q0 i6 e0 order:u15/cpu24 q0 i3 e1 redis:u7/cpu0 q1 i6 hit92 e0 pg:u28/cpu0 q0 i1 c59 e0 kafka:u0/cpu0 q0 i0 lag12303 e0 fulfill:u10/cpu50 q0 i3 e0 
+t= 191 rps=  506 avail=100.00% p99=   557ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u3/cpu41 q0 i6 e0 order:u17/cpu27 q0 i3 e0 redis:u9/cpu0 q0 i6 hit92 e0 pg:u33/cpu0 q0 i1 c59 e0 kafka:u0/cpu0 q0 i0 lag12189 e0 fulfill:u10/cpu51 q0 i3 e0 
+  [60s] Fault injected: User traffic, traffic surge for 90s
+  [150s] Fault ended: User traffic, traffic surge
+
+=== Instance crash (…ms wall for 200s sim) ===
+t=   1 rps=  498 avail=100.00% p99=   637ms amp=1.00 | gw:u2/cpu0 q0 i2 e1 product:u4/cpu43 q0 i6 e0 order:u20/cpu35 q0 i3 e1 redis:u9/cpu0 q0 i6 hit91 e0 pg:u36/cpu0 q0 i1 c35 e0 kafka:u0/cpu0 q0 i0 lag38 e0 fulfill:u9/cpu47 q0 i3 e0 
+t=  11 rps=  500 avail=100.00% p99=   595ms amp=1.00 | gw:u1/cpu0 q0 i2 e1 product:u3/cpu36 q0 i6 e0 order:u17/cpu30 q0 i3 e1 redis:u8/cpu0 q0 i6 hit92 e0 pg:u29/cpu0 q0 i1 c41 e0 kafka:u0/cpu0 q0 i0 lag26 e0 fulfill:u8/cpu43 q0 i3 e0 
+t=  21 rps=  495 avail=100.00% p99=   609ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u4/cpu42 q0 i6 e0 order:u20/cpu27 q0 i3 e0 redis:u9/cpu0 q0 i6 hit91 e0 pg:u36/cpu0 q0 i1 c41 e0 kafka:u0/cpu0 q0 i0 lag32 e0 fulfill:u10/cpu51 q0 i3 e0 
+t=  31 rps=  488 avail=100.00% p99=   557ms amp=1.00 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu37 q0 i6 e0 order:u17/cpu31 q0 i3 e0 redis:u8/cpu0 q0 i6 hit93 e0 pg:u29/cpu0 q0 i1 c44 e0 kafka:u0/cpu0 q0 i0 lag21 e0 fulfill:u9/cpu45 q0 i3 e0 
+t=  41 rps=  489 avail=100.00% p99=   785ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u3/cpu39 q0 i6 e0 order:u19/cpu36 q0 i3 e0 redis:u8/cpu0 q0 i6 hit92 e0 pg:u31/cpu0 q0 i1 c44 e0 kafka:u0/cpu0 q0 i0 lag13 e0 fulfill:u9/cpu48 q0 i3 e0 
+t=  51 rps=  507 avail=100.00% p99=   605ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u4/cpu41 q0 i6 e0 order:u18/cpu27 q0 i3 e0 redis:u8/cpu0 q0 i6 hit93 e0 pg:u29/cpu0 q0 i1 c44 e0 kafka:u0/cpu0 q0 i0 lag61 e0 fulfill:u10/cpu51 q0 i3 e0 
+t=  61 rps=  511 avail= 90.51% p99=   573ms amp=1.02 | gw:u1/cpu0 q0 i2 e135 product:u3/cpu37 q0 i6 e0 order:u20/cpu31 q0 i2 e136 redis:u8/cpu0 q0 i6 hit92 e0 pg:u27/cpu0 q0 i1 c43 e0 kafka:u0/cpu0 q0 i0 lag8 e0 fulfill:u6/cpu35 q0 i3 e0 conn_refused=48
+t=  71 rps=  513 avail= 89.97% p99=   626ms amp=1.02 | gw:u1/cpu0 q0 i2 e168 product:u3/cpu35 q0 i6 e0 order:u20/cpu30 q0 i2 e168 redis:u7/cpu0 q0 i6 hit93 e0 pg:u20/cpu0 q0 i1 c43 e0 kafka:u0/cpu0 q0 i0 lag8 e0 fulfill:u6/cpu36 q0 i3 e0 conn_refused=63
+t=  81 rps=  496 avail= 93.77% p99=   709ms amp=1.01 | gw:u2/cpu0 q0 i2 e0 product:u3/cpu41 q0 i6 e0 order:u29/cpu41 q0 i2 e0 redis:u8/cpu0 q0 i6 hit92 e0 pg:u30/cpu0 q0 i1 c43 e0 kafka:u0/cpu0 q0 i0 lag13 e0 fulfill:u9/cpu48 q0 i3 e0 
+t=  91 rps=  503 avail=100.00% p99=   622ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u3/cpu39 q0 i6 e0 order:u30/cpu45 q0 i2 e0 redis:u8/cpu0 q0 i6 hit93 e0 pg:u28/cpu0 q0 i1 c43 e0 kafka:u0/cpu0 q0 i0 lag33 e0 fulfill:u9/cpu49 q0 i3 e0 
+t= 101 rps=  500 avail=100.00% p99=   709ms amp=1.00 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu40 q0 i6 e0 order:u23/cpu39 q0 i2 e0 redis:u7/cpu0 q0 i6 hit93 e0 pg:u27/cpu0 q0 i1 c44 e0 kafka:u0/cpu0 q0 i0 lag13 e0 fulfill:u8/cpu44 q0 i3 e0 
+t= 111 rps=  497 avail=100.00% p99=   602ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u4/cpu43 q0 i6 e0 order:u29/cpu46 q0 i2 e0 redis:u8/cpu0 q0 i6 hit93 e0 pg:u27/cpu0 q0 i1 c44 e0 kafka:u0/cpu0 q0 i0 lag28 e0 fulfill:u9/cpu50 q0 i3 e0 
+t= 121 rps=  510 avail=100.00% p99=   564ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u4/cpu45 q0 i6 e0 order:u28/cpu42 q0 i2 e0 redis:u8/cpu0 q0 i6 hit93 e0 pg:u27/cpu0 q0 i1 c44 e0 kafka:u0/cpu0 q0 i0 lag31 e0 fulfill:u9/cpu48 q0 i3 e0 
+t= 131 rps=  504 avail=100.00% p99=   571ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 product:u3/cpu39 q0 i6 e0 order:u21/cpu34 q0 i3 e0 redis:u8/cpu0 q0 i6 hit92 e0 pg:u35/cpu0 q0 i1 c45 e0 kafka:u0/cpu0 q0 i0 lag29 e0 fulfill:u9/cpu50 q0 i3 e0 
+t= 141 rps=  502 avail=100.00% p99=   583ms amp=1.00 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu40 q0 i6 e0 order:u16/cpu30 q0 i3 e0 redis:u8/cpu0 q1 i6 hit92 e0 pg:u34/cpu0 q0 i1 c45 e0 kafka:u0/cpu0 q0 i0 lag38 e0 fulfill:u10/cpu49 q0 i3 e0 
+t= 151 rps=  492 avail=100.00% p99=   681ms amp=1.00 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu37 q0 i6 e0 order:u16/cpu22 q0 i3 e0 redis:u8/cpu0 q0 i6 hit92 e0 pg:u27/cpu0 q0 i1 c46 e0 kafka:u0/cpu0 q0 i0 lag13 e0 fulfill:u8/cpu42 q0 i3 e0 
+t= 161 rps=  495 avail=100.00% p99=   681ms amp=1.00 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu39 q0 i6 e0 order:u16/cpu25 q0 i3 e0 redis:u7/cpu0 q0 i6 hit91 e0 pg:u31/cpu0 q0 i1 c47 e0 kafka:u0/cpu0 q0 i0 lag24 e0 fulfill:u10/cpu51 q0 i3 e0 
+t= 171 rps=  500 avail=100.00% p99=   595ms amp=1.00 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu36 q0 i6 e0 order:u17/cpu29 q0 i3 e0 redis:u8/cpu0 q0 i6 hit90 e0 pg:u32/cpu0 q0 i1 c47 e0 kafka:u0/cpu0 q0 i0 lag10 e0 fulfill:u8/cpu42 q0 i3 e0 
+t= 181 rps=  504 avail=100.00% p99=   626ms amp=1.00 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu40 q0 i6 e0 order:u16/cpu25 q0 i3 e0 redis:u8/cpu0 q0 i6 hit91 e0 pg:u32/cpu0 q0 i1 c47 e0 kafka:u0/cpu0 q0 i0 lag5 e0 fulfill:u8/cpu42 q0 i3 e0 
+t= 191 rps=  493 avail=100.00% p99=   671ms amp=1.00 | gw:u1/cpu0 q0 i2 e0 product:u3/cpu39 q0 i6 e0 order:u17/cpu29 q0 i3 e0 redis:u8/cpu0 q0 i6 hit91 e0 pg:u33/cpu0 q0 i1 c47 e0 kafka:u0/cpu0 q0 i0 lag38 e0 fulfill:u10/cpu50 q0 i3 e0 
+  [60s] Fault injected: Orders service, instance crash for 60s
+  [120s] Fault ended: Orders service, instance crash
+  [120s] Orders service: restarting 1 instance, ready in 15s
+
+=== Payment provider slowdown (…ms wall for 200s sim) ===
+t=   1 rps=  298 avail=100.00% p99=  1039ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 checkout:u22/cpu35 q0 i3 e0 pg:u15/cpu0 q0 i1 c13 e0 pay:u22/cpu0 q0 i0 e0 
+t=  11 rps=  303 avail=100.00% p99=  1159ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 checkout:u18/cpu28 q0 i3 e0 pg:u11/cpu0 q0 i1 c13 e0 pay:u19/cpu0 q0 i0 e1 
+t=  21 rps=  296 avail=100.00% p99=  1334ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 checkout:u22/cpu37 q0 i3 e0 pg:u15/cpu0 q0 i1 c13 e0 pay:u25/cpu0 q0 i0 e0 
+t=  31 rps=  310 avail=100.00% p99=  1190ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 checkout:u18/cpu32 q0 i3 e0 pg:u16/cpu0 q0 i1 c14 e0 pay:u23/cpu0 q0 i0 e0 
+t=  41 rps=  309 avail=100.00% p99=  1064ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 checkout:u18/cpu37 q0 i3 e0 pg:u16/cpu0 q0 i1 c14 e0 pay:u23/cpu0 q0 i0 e0 
+t=  51 rps=  304 avail=100.00% p99=  1107ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 checkout:u23/cpu39 q0 i3 e0 pg:u16/cpu0 q0 i1 c14 e0 pay:u27/cpu0 q0 i0 e1 
+t=  61 rps=  273 avail= 97.33% p99=  4003ms amp=1.01 | gw:u13/cpu0 q0 i2 e13 checkout:u98/cpu31 q123 i3 e2 pg:u14/cpu0 q0 i1 c14 e0 pay:u26/cpu0 q0 i0 e0 timeout=13
+t=  71 rps=  296 avail= 93.68% p99=  4004ms amp=1.01 | gw:u17/cpu0 q0 i2 e25 checkout:u98/cpu36 q179 i3 e16 pg:u13/cpu0 q0 i1 c14 e0 pay:u26/cpu0 q0 i0 e1 rejected=12,timeout=13
+t=  81 rps=  303 avail= 93.47% p99=  4004ms amp=1.01 | gw:u15/cpu0 q0 i2 e22 checkout:u98/cpu29 q171 i3 e14 pg:u13/cpu0 q0 i1 c16 e0 pay:u24/cpu0 q0 i0 e0 timeout=13,rejected=9
+t=  91 rps=  302 avail= 92.44% p99=  4004ms amp=1.01 | gw:u14/cpu0 q0 i2 e9 checkout:u94/cpu29 q130 i3 e1 pg:u14/cpu0 q0 i1 c17 e0 pay:u21/cpu0 q0 i0 e1 timeout=9
+t= 101 rps=  300 avail= 95.67% p99=  4005ms amp=1.01 | gw:u11/cpu0 q0 i2 e12 checkout:u95/cpu41 q59 i3 e3 pg:u15/cpu0 q0 i1 c17 e0 pay:u26/cpu0 q0 i0 e0 timeout=12
+t= 111 rps=  294 avail= 96.19% p99=  4004ms amp=1.01 | gw:u14/cpu0 q0 i2 e11 checkout:u100/cpu32 q128 i3 e2 pg:u15/cpu0 q0 i1 c17 e0 pay:u23/cpu0 q0 i0 e1 timeout=11
+t= 121 rps=  321 avail= 99.56% p99=  4001ms amp=1.01 | gw:u2/cpu0 q0 i2 e0 checkout:u20/cpu32 q0 i3 e0 pg:u15/cpu0 q0 i1 c17 e0 pay:u24/cpu0 q0 i0 e1 
+t= 131 rps=  296 avail=100.00% p99=  1226ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 checkout:u17/cpu34 q0 i3 e0 pg:u14/cpu0 q0 i1 c17 e0 pay:u20/cpu0 q0 i0 e1 
+t= 141 rps=  295 avail=100.00% p99=  1436ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 checkout:u22/cpu32 q0 i3 e0 pg:u13/cpu0 q0 i1 c17 e0 pay:u25/cpu0 q0 i0 e1 
+t= 151 rps=  291 avail=100.00% p99=  1056ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 checkout:u20/cpu32 q0 i3 e0 pg:u17/cpu0 q0 i1 c17 e0 pay:u19/cpu0 q0 i0 e0 
+t= 161 rps=  295 avail=100.00% p99=  1027ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 checkout:u22/cpu37 q0 i3 e0 pg:u15/cpu0 q0 i1 c18 e0 pay:u21/cpu0 q0 i0 e0 
+t= 171 rps=  301 avail=100.00% p99=  1036ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 checkout:u18/cpu33 q0 i3 e0 pg:u16/cpu0 q0 i1 c18 e0 pay:u20/cpu0 q0 i0 e0 
+t= 181 rps=  294 avail=100.00% p99=  1135ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 checkout:u22/cpu33 q0 i3 e0 pg:u14/cpu0 q0 i1 c18 e0 pay:u25/cpu0 q0 i0 e0 
+t= 191 rps=  295 avail=100.00% p99=  1253ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 checkout:u20/cpu33 q0 i3 e0 pg:u16/cpu0 q0 i1 c18 e0 pay:u25/cpu0 q0 i0 e0 
+  [60s] Fault injected: Payment provider API, provider slowdown for 60s
+  [120s] Fault ended: Payment provider API, provider slowdown

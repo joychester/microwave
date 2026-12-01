@@ -199,7 +199,9 @@
 
 关卡定义在 `src/game/levels.ts`（流量曲线、故障时间表、锁定的组件和参数、预算），计分规则在 `src/game/rules.ts`，浏览器和无头测试共用同一套规则。
 
-`npm run levels` 会用“什么都不做”和“一个合理解法”各跑一遍每一关，用来调整平衡。
+`npm run levels` 会用“什么都不做”和“一个合理解法”各跑一遍每一关（混沌关跑 3 个固定种子），要求“什么都不做”必须输、“合理解法”必须赢，不满足就打印 FAIL 并以非零状态退出。
+
+混沌关的平衡：每局随机抽 7 次左右的故障，晚段流量到 800/s 时同一个故障伤害更大，所以输赢有运气成分。用 40 个随机种子统计，合理解法赢约 92%，什么都不做赢约 7%（抽到的故障恰好几乎不伤人）。
 
 ## 运行
 
@@ -210,12 +212,21 @@ npm run build      # 产出 dist/index.html（单文件，可直接双击打开�
 npm run sim        # 无头运行所有预置场景，打印时间序列（引擎回归测试）
 npm run sim -- slowdb 200   # 只跑某个场景，仿真 200 秒
 npm run levels     # 关卡平衡测试
-npx tsx scripts/check-traffic.ts   # 流量模型与多源叠加检查
-npx tsx scripts/check-routing-cache.ts   # 分流比例与缓存回暖检查
-npx tsx scripts/check-calibration.ts     # 校准闭环检查（对照隐藏的“生产环境”）
+npm run check:traffic       # 流量模型与多源叠加检查
+npm run check:routing       # 分流比例与缓存回暖检查
+npm run check:calibration   # 校准闭环检查（对照隐藏的“生产环境”）
+npm run verify              # 类型检查 + 下面的全部基准对比（约 5 分钟）
+npm run golden -- levels    # 只对比一项：sim、traffic、routing、calibration、levels
+npm run golden:update       # 有意改了数字后，重新生成基准文件
 ```
 
-每次 push 到 `main`，GitHub Actions 会自动打包并部署到 GitHub Pages（`.github/workflows/pages.yml`）。
+### 验证与部署
+
+仿真脚本都用固定种子，同样的代码每次输出逐行相同（Node 22 和 24 也一样）。`test/golden/` 里存着每个脚本的标准输出，`npm run golden` 重跑脚本并逐行对比，只屏蔽耗时；有差异、或者脚本本身以非零状态退出（校准检查不通过、关卡规则不满足），就失败并打印差异的行。
+
+有意改了引擎、预置拓扑或关卡，数字本来就该变时，运行 `npm run golden:update`，把更新后的基准文件和代码一起提交。审查时看基准文件的 diff，就能知道这次改动具体动了哪些数。
+
+GitHub Actions（`.github/workflows/pages.yml`）在每次 push 和 pull request 时并行跑 6 项验证：类型检查和上面 5 项对比，墙钟时间约 3 分钟。push 到 `main` 时，6 项全部通过才会打包并部署到 GitHub Pages；pull request 只验证、不部署。
 
 ## 结构
 
@@ -245,6 +256,8 @@ src/ui/              React 界面：React Flow 画布、属性面板、uPlot 图
   CalibrateDialog.tsx   用生产指标校准：CSV 输入、预览、验证
 examples/            校准用的示例 CSV
 scripts/run-scenarios.ts   无头场景运行器
+scripts/golden.ts    基准对比：运行脚本，和 test/golden/ 逐行比较
+test/golden/         各验证脚本的标准输出
 ```
 
 ## 仿真模型
