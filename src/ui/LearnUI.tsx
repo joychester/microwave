@@ -252,8 +252,15 @@ export function LessonGuide() {
         </button>
       </header>
       <div className="lg-dots" aria-label={t(`第 ${l.step + 1} 步，共 ${lesson.steps.length} 步`, `Step ${l.step + 1} of ${lesson.steps.length}`)}>
-        {lesson.steps.map((s, i) => <i key={s.id} className={i < l.step ? 'is-done' : i === l.step ? 'is-on' : ''} />)}
+        {lesson.steps.map((s, i) => {
+          const cls = `${i < l.step ? 'is-done' : i === l.step ? 'is-on' : ''}${i === l.review ? ' is-review' : ''}`;
+          return i < l.step
+            ? <button key={s.id} type="button" className={cls} onClick={() => l.setReview(i)}
+                aria-label={t(`回看第 ${i + 1} 步：${s.title.zh}`, `Look back at step ${i + 1}: ${s.title.en}`)} title={tx(s.title)} />
+            : <i key={s.id} className={cls} />;
+        })}
       </div>
+      {l.review !== null ? <ReviewStep lessonId={lesson.id} index={l.review} /> : <>
       <h3 className="lg-title">{tx(step.title)}</h3>
       <div className="lg-body"><Prose text={tx(dyn(step.body, c))} /></div>
       {curve.length >= 2 && <LessonCurve points={curve} />}
@@ -296,9 +303,51 @@ export function LessonGuide() {
         ) : step.kind === 'do' ? (
           <button type="button" className="link" onClick={l.skip}>{t('跳过这一步', 'Skip this step')}</button>
         ) : null}
+        {l.step > 0 && <button type="button" className="link lg-back" onClick={() => l.setReview(l.step - 1)}>{t('上一步', 'Back')}</button>}
         {!last && <button type="button" className="link lg-restart" onClick={l.restart}>{t('重新开始本课', 'Restart lesson')}</button>}
       </footer>
+      </>}
     </section>
+  );
+}
+
+/** Read-only look back at an earlier step: its text as it read then, the learner's prediction, the measured feedback.
+ *  The simulation keeps going; nothing on the workbench is rewound. */
+function ReviewStep({ lessonId, index }: { lessonId: string; index: number }) {
+  const t = useT();
+  const lang = useLang();
+  const l = useLearn();
+  const lesson = lessonById(lessonId)!;
+  const step = lesson.steps[index];
+  const snap = l.snaps[index];
+  const tx = (v: Text) => v[lang];
+  const body = snap?.body ?? dyn(step.body, lessonCtx());
+  const picked = step.kind === 'predict' ? l.answers[step.id] : undefined;
+  return (
+    <>
+      <div className="lg-review">
+        <span>{t(`正在回看第 ${index + 1} 步，课程进度仍在第 ${l.step + 1} 步`, `Looking back at step ${index + 1}; the lesson is still on step ${l.step + 1}`)}</span>
+      </div>
+      <h3 className="lg-title">{tx(step.title)}</h3>
+      <div className="lg-body"><Prose text={tx(body)} /></div>
+      {step.kind === 'predict' && (
+        <ul className="lg-options lg-options--past" aria-label={t('当时的选项', 'The options')}>
+          {step.options.map((o, i) => (
+            <li key={i} className={`lg-opt${i === picked ? ' is-picked' : ''}`}>
+              {tx(o.label)}{i === picked && <span className="lg-picked">{t('你的预测', 'Your prediction')}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {step.kind === 'do' && (snap?.feedback
+        ? <div className="lg-feedback"><div className="lg-ok">{t('完成', 'Done')}</div><Prose text={tx(snap.feedback)} /></div>
+        : !snap?.feedback && step.feedback && <p className="lg-note">{t('这一步当时跳过了，没有实测结果。', 'You skipped this step, so there is no measured result.')}</p>)}
+      <footer className="lg-foot">
+        <button type="button" className="btn btn--primary" onClick={() => l.setReview(null)}>{t('回到当前步骤', 'Back to the current step')}</button>
+        {index > 0 && <button type="button" className="link" onClick={() => l.setReview(index - 1)}>{t('上一步', 'Back')}</button>}
+        <button type="button" className="link" onClick={() => l.setReview(index + 1 < l.step ? index + 1 : null)}>{t('下一步', 'Next')}</button>
+      </footer>
+    </>
   );
 }
 
@@ -312,10 +361,11 @@ export function LessonHighlight() {
   const stepIdx = useLearn((l) => l.step);
   const done = useLearn((l) => l.stepDone);
   const collapsed = useLearn((l) => l.collapsed);
+  const reviewing = useLearn((l) => l.review !== null);
   const [spot, setSpot] = useState<Spot | null>(null);
   useEffect(() => {
     setSpot(null);
-    if (!active) return;
+    if (!active || reviewing) return;
     const step = lessonById(lessonId)?.steps[stepIdx];
     const target = done ? step?.afterHighlight : step?.highlight;
     if (!target) return;
@@ -344,7 +394,7 @@ export function LessonHighlight() {
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [active, lessonId, stepIdx, done]);
+  }, [active, lessonId, stepIdx, done, reviewing]);
   if (!spot || collapsed) return null;
   const pad = 6;
   // arrow to the right of targets in the left component bar, below targets at the top of the window, otherwise above

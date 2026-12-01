@@ -1,8 +1,8 @@
 // Learning-mode controller: runs a lesson's steps against the live store.
 import { create } from 'zustand';
-import type { Topology } from '../engine/types';
+import type { Text, Topology } from '../engine/types';
 import { lessonById } from '../learn/lessons';
-import { sweepNext, type LessonCtx, type Measure, type NodeMeasure, type SplitMeasure } from '../learn/types';
+import { dyn, sweepNext, type LessonCtx, type Measure, type NodeMeasure, type SplitMeasure } from '../learn/types';
 import { mainService } from '../learn/helpers';
 import { useStore } from './store';
 import { useGame } from './game';
@@ -45,6 +45,10 @@ interface LearnState {
   completed: Record<string, boolean>;
   backup: Topology | null;
   collapsed: boolean;
+  /** Read-only look back at an earlier step (its index), or null on the current step. The simulation is not rewound. */
+  review: number | null;
+  /** What each finished step said when the learner left it, so a look back shows the numbers measured then. */
+  snaps: Record<number, StepSnap>;
 
   openList: (tab?: 'lessons' | 'challenges') => void;
   setTab: (tab: 'lessons' | 'challenges') => void;
@@ -60,7 +64,11 @@ interface LearnState {
   exit: (keep?: boolean) => void;
   dismissWelcome: () => void;
   setCollapsed: (v: boolean) => void;
+  /** Look back at an earlier step, or null to return to the current one. */
+  setReview: (i: number | null) => void;
 }
+
+export interface StepSnap { body: Text; feedback?: Text }
 
 export const useLearn = create<LearnState>((set, get) => ({
   active: false,
@@ -77,6 +85,8 @@ export const useLearn = create<LearnState>((set, get) => ({
   completed: load(LS_PROGRESS, {} as Record<string, boolean>),
   backup: null,
   collapsed: false,
+  review: null,
+  snaps: {},
 
   openList: (tab) => set({ listOpen: true, welcome: false, ...(tab ? { tab } : {}) }),
   setTab: (tab) => set({ tab }),
@@ -105,7 +115,7 @@ export const useLearn = create<LearnState>((set, get) => ({
     st.setTopology(lesson.make(st.lang), { reset: true });
     st.setSpeed(lesson.speed ?? 5);
     st.select(null);
-    set({ active: true, listOpen: false, welcome: false, lessonId: id, step: 0, stepDone: false, since: null, held: 0, answers: {}, meas: {}, backup, collapsed: false });
+    set({ active: true, listOpen: false, welcome: false, lessonId: id, step: 0, stepDone: false, since: null, held: 0, answers: {}, meas: {}, backup, collapsed: false, review: null, snaps: {} });
     save(LS_WELCOME, true);
     evaluate();
   },
@@ -113,8 +123,17 @@ export const useLearn = create<LearnState>((set, get) => ({
   next: () => {
     const lesson = lessonById(get().lessonId);
     if (!lesson) return;
-    const step = Math.min(get().step + 1, lesson.steps.length - 1);
-    set({ step, stepDone: false, since: null, held: 0 });
+    const cur = get().step;
+    const from = lesson.steps[cur];
+    if (from && get().active) {
+      // freeze what the step said (its text can quote live measurements) before moving on
+      const c = lessonCtx();
+      const snap: StepSnap = { body: dyn(from.body, c) };
+      if (from.kind === 'do' && from.feedback && get().stepDone) snap.feedback = dyn(from.feedback, c);
+      set({ snaps: { ...get().snaps, [cur]: snap } });
+    }
+    const step = Math.min(cur + 1, lesson.steps.length - 1);
+    set({ step, stepDone: false, since: null, held: 0, review: null });
     if (step === lesson.steps.length - 1) {
       const completed = { ...get().completed, [lesson.id]: true };
       save(LS_PROGRESS, completed);
@@ -129,7 +148,7 @@ export const useLearn = create<LearnState>((set, get) => ({
   },
   exit: (keep = false) => {
     const b = get().backup;
-    set({ active: false, lessonId: null, step: 0, stepDone: false, since: null, held: 0, backup: null, listOpen: false });
+    set({ active: false, lessonId: null, step: 0, stepDone: false, since: null, held: 0, backup: null, listOpen: false, review: null, snaps: {} });
     save(LS_BACKUP, null);
     restoreDuration();
     const st = useStore.getState();
@@ -138,6 +157,7 @@ export const useLearn = create<LearnState>((set, get) => ({
   },
   dismissWelcome: () => { save(LS_WELCOME, true); set({ welcome: false }); },
   setCollapsed: (v) => set({ collapsed: v }),
+  setReview: (i) => set({ review: i === null || i >= get().step || i < 0 ? null : i, collapsed: false }),
 }));
 
 export function learnActive(): boolean {

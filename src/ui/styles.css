@@ -1026,9 +1026,23 @@ fieldset.pf:disabled * { cursor: not-allowed; }
 .lg-head { display: flex; align-items: center; gap: 8px; }
 .lg-kicker { flex: 1; color: var(--ink-2); font-size: 12px; font-weight: 600; }
 .lg-dots { display: flex; gap: 4px; margin: 8px 0 10px; }
-.lg-dots i { flex: 1; height: 4px; border-radius: 2px; background: var(--line-2); }
-.lg-dots i.is-done { background: var(--select); opacity: 0.45; }
-.lg-dots i.is-on { background: var(--select); }
+.lg-dots > * { flex: 1; height: 4px; border-radius: 2px; background: var(--line-2); }
+.lg-dots > .is-done { background: var(--select); opacity: 0.45; }
+.lg-dots > .is-on { background: var(--select); }
+/* finished steps are buttons: look back at one. A taller invisible hit area around the 4px bar. */
+.lg-dots > button { position: relative; padding: 0; border: 0; cursor: pointer; }
+.lg-dots > button::after { content: ''; position: absolute; inset: -6px 0; }
+.lg-dots > button:hover { opacity: 0.8; }
+.lg-dots > button:focus-visible { outline: 2px solid var(--select); outline-offset: 3px; }
+.lg-dots > .is-review { opacity: 1; background: var(--ink-2); }
+.lg-review { margin: 0 0 8px; padding: 6px 10px; border-radius: var(--r-sm); background: var(--select-tint); color: var(--ink-2); font-size: 12px; font-weight: 600; }
+.lg-options--past { list-style: none; padding: 0; }
+.lg-options--past .lg-opt { display: flex; justify-content: space-between; gap: 8px; font-weight: 500; color: var(--ink-2); }
+.lg-options--past .lg-opt:hover { border-color: var(--line); background: var(--paper); }
+.lg-options--past .lg-opt.is-picked { border-color: var(--select); color: var(--ink); font-weight: 600; }
+.lg-picked { color: var(--select); font-size: 12px; white-space: nowrap; }
+.lg-note { margin: 8px 0 4px; color: var(--ink-3); font-size: 12px; }
+.lg-back { color: var(--ink-3); font-weight: 500; }
 .lg-title { font-size: 15px; font-weight: 700; margin: 0 0 6px; }
 .lg-body p, .lg-feedback p { margin: 0 0 8px; }
 .lg-sub { margin: 0 0 8px; }
