@@ -203,6 +203,7 @@ function LiveRow({ node, live }: { node: NodeCfg; live: NonNullable<ReturnType<t
   const comma = lang === 'en' ? ', ' : '，';
   return (
     <div className="live">
+      <p className="live-win">{t('最近 5 秒', 'Last 5 seconds')}</p>
       <dl className="live-grid" style={{ gridTemplateColumns: `repeat(${cells.length}, minmax(0, 1fr))` }}>
         {cells.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
       </dl>

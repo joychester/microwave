@@ -124,6 +124,7 @@ export const lesson10: Lesson = {
   title: L('容量规划', 'Capacity planning'),
   summary: L('估算、压测、规划、验证、演练：把前 9 课串成一次完整的大促准备。', 'Estimate, load-test, plan, verify, drill: the first nine lessons put together to get ready for a sale.'),
   minutes: 16,
+  challenge: 'chaos',
   speed: 5,
   make,
   bars,

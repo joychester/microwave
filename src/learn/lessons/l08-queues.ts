@@ -144,6 +144,7 @@ export const lesson08: Lesson = {
   title: L('异步与消息队列', 'Async and message queues'),
   summary: L('不用等的事就别让用户等；接口很快的时候，积压可能正在悄悄增长。', 'Don’t make users wait for work they needn’t wait for; while the API is fast, the backlog may be quietly growing.'),
   minutes: 16,
+  challenge: 'poison',
   speed: 5,
   make,
   bars,
@@ -220,8 +221,8 @@ export const lesson08: Lesson = {
       kind: 'read',
       title: L('消息队列', 'Message queues'),
       body: L(
-        `**消息队列（Kafka、RabbitMQ、SQS 这些）就是在中间放一个可靠的"收件箱"**：\n\n• 订单服务（生产者）只要把"给这个订单发邮件"这条消息写进队列，几毫秒就能返回，不用等邮件发完。\n• **消息写进去就落盘保存**，邮件服务暂时挂了也不会丢。\n• 邮件服务（消费者）按自己的节奏去取消息、处理。失败了可以重试；重试几次还失败，就放进"**死信队列"（DLQ）**，等人排查后再补发。\n\n**两边从此解耦**：生产者不用管消费者快慢、在不在线；消费者也不会被突然涌来的流量冲垮。`,
-        `**A message queue (Kafka, RabbitMQ, SQS…) puts a reliable inbox in between**:\n\n• Orders (the producer) only writes a message, "send the email for this order", to the queue, and returns in a few milliseconds without waiting for the email.\n• **Once written, the message is stored on disk**; it survives the email service being down for a while.\n• The email service (the consumer) takes messages at its own pace and processes them. A failure can be retried; one that keeps failing goes to a **dead-letter queue (DLQ)** to be investigated and replayed.\n\n**The two sides are now decoupled**: the producer doesn't care how fast the consumer is, or whether it is up; the consumer isn't flattened by a sudden flood.`,
+        `**消息队列（Kafka、RabbitMQ、SQS 这些）就是在中间放一个可靠的"收件箱"**：\n\n• 订单服务（生产者）只要把"给这个订单发邮件"这条消息写进队列，几毫秒就能返回，不用等邮件发完。\n• **消息写进去就落盘保存**，邮件服务暂时挂了也不会丢（前提是队列开了多副本复制，生产者等写入确认后才算成功，生产环境一般都这么配）。\n• 邮件服务（消费者）按自己的节奏去取消息、处理。失败了可以重试；重试几次还失败，就放进"**死信队列"（DLQ）**，等人排查后再补发。\n\n**两边从此解耦**：生产者不用管消费者快慢、在不在线；消费者也不会被突然涌来的流量冲垮。`,
+        `**A message queue (Kafka, RabbitMQ, SQS…) puts a reliable inbox in between**:\n\n• Orders (the producer) only writes a message, "send the email for this order", to the queue, and returns in a few milliseconds without waiting for the email.\n• **Once written, the message is stored on disk**; it survives the email service being down for a while (provided the queue replicates it and the producer waits for the write to be acknowledged, as production setups usually do).\n• The email service (the consumer) takes messages at its own pace and processes them. A failure can be retried; one that keeps failing goes to a **dead-letter queue (DLQ)** to be investigated and replayed.\n\n**The two sides are now decoupled**: the producer doesn't care how fast the consumer is, or whether it is up; the consumer isn't flattened by a sudden flood.`,
       ),
     },
     {
@@ -229,8 +230,8 @@ export const lesson08: Lesson = {
       kind: 'read',
       title: L('永远处理不了的消息', 'Messages that can never be processed'),
       body: L(
-        `失败分两种：\n\n• **临时失败**：邮件服务商刚好抖了一下、数据库连接超时。等一会儿重试，多半就成功了。\n• **永久失败**：消息本身有问题，比如格式坏了、引用的订单已经被删了。重试多少次都一样失败，这种消息叫**毒消息**（poison message）。\n\n毒消息最怕的处理方式是"一直重试"：消费者卡在这条消息上，后面的消息全都在等，这叫**队头阻塞**。几条毒消息就能让所有消费者都卡住：消费速度掉到零，积压一直涨，消费者却很闲，接口那边一切正常。\n\n**死信队列（DLQ）就是为它准备的**：重试几次还失败，就把消息挪进死信队列保存起来，消费者接着处理后面的。注意死信队列不是垃圾桶：\n\n• 给死信数量加告警，有消息进来就该有人看。\n• 修好原因以后，把死信里的消息重放回去，一条都不丢。\n\n挑战模式的"毒消息"一关，就是这种事故。`,
-        `Failures come in two kinds:\n\n• **Transient**: the mail provider hiccuped, a database connection timed out. Retry a little later and it usually works.\n• **Permanent**: the message itself is wrong, say malformed, or pointing at an order that has been deleted. It fails however often you retry; this is a **poison message**.\n\nThe worst way to handle one is to retry forever: the consumer is stuck on it and everything behind it waits. This is **head-of-line blocking**. A few poison messages can stall every consumer: consumption drops to zero and the backlog keeps growing while the consumers sit idle and the API looks perfectly fine.\n\n**A dead-letter queue (DLQ) is made for this**: once a message has failed a few times, set it aside in the dead-letter queue and let the consumer move on. A DLQ isn't a bin, though:\n\n• Alert on it: when something lands there, someone should look.\n• Once the cause is fixed, replay the dead letters so nothing is lost.\n\nThe Poison messages level in Challenges is exactly this incident.`,
+        `失败分两种：\n\n• **临时失败**：邮件服务商刚好抖了一下、数据库连接超时。等一会儿重试，多半就成功了。\n• **永久失败**：消息本身有问题，比如格式坏了、引用的订单已经被删了。重试多少次都一样失败，这种消息叫**毒消息**（poison message）。\n\n毒消息最怕的处理方式是"一直重试"：消费者卡在这条消息上，后面的消息全都在等，这叫**队头阻塞**。几条毒消息就能让所有消费者都卡住：消费速度掉到零，积压一直涨，消费者却很闲，接口那边一切正常。\n\n**死信队列（DLQ）就是为它准备的**：重试几次还失败，就把消息挪进死信队列保存起来，消费者接着处理后面的。RabbitMQ、SQS 自带死信队列；**Kafka 本身没有**，要靠消费端框架（如 Spring Kafka、Kafka Connect）把失败的消息写到另一个 topic，本工具里的"失败后"选项模拟的就是这种做法。注意死信队列不是垃圾桶：\n\n• 给死信数量加告警，有消息进来就该有人看。\n• 修好原因以后，把死信里的消息重放回去，一条都不丢。\n\n挑战模式的"毒消息"一关，就是这种事故。`,
+        `Failures come in two kinds:\n\n• **Transient**: the mail provider hiccuped, a database connection timed out. Retry a little later and it usually works.\n• **Permanent**: the message itself is wrong, say malformed, or pointing at an order that has been deleted. It fails however often you retry; this is a **poison message**.\n\nThe worst way to handle one is to retry forever: the consumer is stuck on it and everything behind it waits. This is **head-of-line blocking**. A few poison messages can stall every consumer: consumption drops to zero and the backlog keeps growing while the consumers sit idle and the API looks perfectly fine.\n\n**A dead-letter queue (DLQ) is made for this**: once a message has failed a few times, set it aside in the dead-letter queue and let the consumer move on. RabbitMQ and SQS have one built in; **Kafka itself does not**, so the consumer framework (Spring Kafka, Kafka Connect and the like) writes failed messages to another topic, which is what the On failure setting here models. A DLQ isn't a bin, though:\n\n• Alert on it: when something lands there, someone should look.\n• Once the cause is fixed, replay the dead letters so nothing is lost.\n\nThe Poison messages level in Challenges is exactly this incident.`,
       ),
     },
     {
@@ -256,8 +257,8 @@ export const lesson08: Lesson = {
         const s = m(c, 'sync'), q = m(c, 'mq'), k = nm(m(c, 'mq'), kafka(c));
         if (!s || !q || !k) return L('', '');
         return {
-          zh: `用户看到的 p95 是 ${fmtLatency(q.p95)}（同步时 ${fmtLatency(s.p95)}），多出的只是写一次 Kafka 的几毫秒。Kafka 卡片上，每秒写入和消费都是 ${Math.round(k.out)} 条左右，积压 ${fmtCount(k.lag)} 条：进多少，出多少。从下单到邮件发出，平均 ${fmtLatency(k.lat)}。\n\n**这个"端到端延迟"才是邮件的真实体验，它不会出现在接口的 p95 里**。`,
-          en: `Users see a p95 of ${fmtLatency(q.p95)} (synchronous: ${fmtLatency(s.p95)}); the extra is just the few milliseconds to write to Kafka. On the Kafka card, about ${Math.round(k.out)} messages a second go in and come out, with a backlog of ${fmtCount(k.lag)}: as many out as in. From order to email sent takes ${fmtLatency(k.lat)} on average.\n\n**That end-to-end delay is what the email actually feels like, and it never shows up in the API's p95**.`,
+          zh: `用户看到的 p95 是 ${fmtLatency(q.p95)}（同步时 ${fmtLatency(s.p95)}），多出的只是写一次 Kafka 的几毫秒。Kafka 卡片上，每秒写入和消费都是 ${Math.round(k.out)} 条左右，积压 ${fmtCount(k.lag)} 条：进多少，出多少。从下单到邮件发出，平均 ${fmtLatency(k.lat)}（这个数是课程单独统计的，界面上没有直接显示）。\n\n**这个"端到端延迟"才是邮件的真实体验，它不会出现在接口的 p95 里**。`,
+          en: `Users see a p95 of ${fmtLatency(q.p95)} (synchronous: ${fmtLatency(s.p95)}); the extra is just the few milliseconds to write to Kafka. On the Kafka card, about ${Math.round(k.out)} messages a second go in and come out, with a backlog of ${fmtCount(k.lag)}: as many out as in. From order to email sent takes ${fmtLatency(k.lat)} on average (the lesson measures this itself; the interface doesn't show it directly).\n\n**That end-to-end delay is what the email actually feels like, and it never shows up in the API's p95**.`,
         };
       },
     },

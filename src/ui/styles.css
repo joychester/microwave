@@ -287,6 +287,7 @@ p { margin: 0; }
 .sn-stats dd { margin: 0; font-size: 17px; font-weight: 600; font-stretch: 80%; line-height: 1.25; white-space: nowrap; }
 .sn-stats .is-crit dd { color: var(--crit); }
 .sn-stats .is-warn dd { color: var(--warn-ink); }
+.sn-stats dd.sn-sub { font-size: 11px; font-weight: 500; font-stretch: 90%; color: var(--ink-3); line-height: 1.2; }
 .sn-util { display: flex; align-items: center; gap: 8px; margin-top: 7px; font-size: 12px; color: var(--ink-2); white-space: nowrap; }
 .sn-util-track { flex: 1; height: 5px; border-radius: 3px; background: var(--line-2); overflow: hidden; }
 .sn-util-fill { height: 100%; border-radius: 3px; background: var(--rail, var(--flow)); transition: width 400ms ease-out; }
@@ -482,6 +483,11 @@ p { margin: 0; }
 .fp-est td b.is-bad { color: var(--crit); }
 .fp-direct { font-size: 11.5px; color: var(--ink-2); line-height: 1.45; }
 .fp-direct.fp-bad { color: var(--crit); }
+/* before anything is injected the curve is only a preview: draw it in neutral ink so it doesn't read as a
+   live alarm. The red curve is kept for a fault that is actually running (drawn outside .fp). */
+.fp .fp-area { fill: color-mix(in srgb, var(--ink-3) 10%, transparent); }
+.fp .fp-line, .fp .fp-open { stroke: var(--ink-3); }
+.fp .fp-lvl { fill: var(--ink-2); }
 .fr-active { font-size: 12px; font-weight: 600; color: var(--crit); }
 
 .ins--overview .howto { margin: 0; padding: 16px 16px 0 34px; display: grid; gap: 10px; color: var(--ink-2); line-height: 1.55; }
@@ -588,7 +594,7 @@ kbd { font: inherit; font-size: 11px; padding: 1px 6px; border: 1px solid var(--
 }
 @media (max-width: 1100px) {
   .app { grid-template-columns: 84px minmax(0, 1fr) 312px; }
-  .kpi:nth-child(n + 4) { display: none; }
+  .kpis > :nth-child(n + 5) { display: none; } /* child 1 is the "last 5 s" label */
 }
 @media (max-width: 860px) {
   .app {
@@ -940,12 +946,12 @@ fieldset.pf:disabled * { cursor: not-allowed; }
   .menu-btn { max-width: 190px; }
   .btn--challenge svg { display: none; }
 }
-/* seven KPIs: drop burn rate and retry amplification first, then succeeded */
+/* seven KPIs after the "last 5 s" label (child 1): drop burn rate and retry amplification first, then succeeded */
 @media (max-width: 1680px) {
-  .kpi:nth-child(5), .kpi:nth-child(7) { display: none; }
+  .kpi:nth-child(6), .kpi:nth-child(8) { display: none; }
 }
 @media (max-width: 1480px) {
-  .kpi:nth-child(4), .kpi:nth-child(5), .kpi:nth-child(7) { display: none; }
+  .kpi:nth-child(5), .kpi:nth-child(6), .kpi:nth-child(8) { display: none; }
   .menu-k { display: none; }
 }
 
@@ -1042,6 +1048,10 @@ fieldset.pf:disabled * { cursor: not-allowed; }
 .lg-options--past .lg-opt.is-picked { border-color: var(--select); color: var(--ink); font-weight: 600; }
 .lg-picked { color: var(--select); font-size: 12px; white-space: nowrap; }
 .lg-note { margin: 8px 0 4px; color: var(--ink-3); font-size: 12px; }
+.lg-window { margin: 8px 0 0; padding-top: 6px; border-top: 1px dashed var(--line-2); color: var(--ink-3); font-size: 12px; line-height: 1.5; }
+.lg-window .link { font-size: 12px; }
+.kpis-win { align-self: center; padding: 0 10px 0 0; color: var(--ink-3); font-size: 11px; line-height: 1.25; white-space: nowrap; text-align: right; }
+.live-win { margin: 0 0 4px; color: var(--ink-3); font-size: 11px; }
 .lg-back { color: var(--ink-3); font-weight: 500; }
 .lg-title { font-size: 15px; font-weight: 700; margin: 0 0 6px; }
 .lg-body p, .lg-feedback p { margin: 0 0 8px; }

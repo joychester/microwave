@@ -176,7 +176,7 @@ function Capacity() {
             <p className="cap-lead">
               With the current setup, <button type="button" className="link" onClick={() => select({ kind: 'node', id: b.id })}>{b.name}</button> is
               the first bottleneck: its {b.utilKind.en} reaches 100% at <strong>{maxR}</strong> of incoming traffic.
-              At today’s {fmtRate(base.totalRps)}/s it runs at {fmtPct(b.util)}, and estimated mean end-to-end latency is {fmtLatency(base.e2eLatency)}.
+              At the current {fmtRate(base.totalRps)}/s it runs at {fmtPct(b.util)}, and estimated mean end-to-end latency is {fmtLatency(base.e2eLatency)}.
             </p>
           ) : (
             <p className="cap-lead">

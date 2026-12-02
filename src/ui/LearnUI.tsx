@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { LESSONS, PLANNED, lessonById } from '../learn/lessons';
-import { dyn, type BarGroup, type CurvePoint } from '../learn/types';
+import { dyn, type BarGroup, type CurvePoint, type Step } from '../learn/types';
 import type { Text } from '../engine/types';
 import { useStore } from './store';
-import { useGame } from './game';
+import { isUnlocked, useGame } from './game';
 import { LEVELS } from '../game/levels';
 import { LevelGrid, Stars, totalStars } from './GameUI';
 import { lessonCtx, useLearn } from './learn';
@@ -81,7 +81,7 @@ export function LearnHub() {
           <div>
             <h2 id="learn-h">{t('学习', 'Learn')}</h2>
             <p>{tab === 'lessons'
-              ? t(`每课一个主题：先预测，再动手，看实测数字。每课 ${MIN_RANGE} 分钟，建议按顺序学。`, `One topic per lesson: predict, try it, see the numbers. Each takes ${MIN_RANGE} minutes; going in order works best.`)
+              ? t(`每课一个主题：先预测，再动手，看实测数字。每课 ${MIN_RANGE} 分钟，建议按顺序学。适合写过后端服务、想系统理解性能的开发者。`, `One topic per lesson: predict, try it, see the numbers. Each takes ${MIN_RANGE} minutes; going in order works best. For developers who have built backend services and want a solid grasp of performance.`)
               : t('没有提示，自己诊断：守住 SLO，控制成本，在故障中活下来。每关最多 3 颗星。', 'No hints: diagnose it yourself. Hold the SLO, keep costs down, survive the outages. Up to 3 stars per level.')}</p>
           </div>
           <button type="button" className="btn btn--ghost" onClick={dismiss}>{inSelect ? t('返回工作台', 'Back to the workbench') : t('关闭', 'Close')}</button>
@@ -147,7 +147,7 @@ export function Welcome() {
       <div className="gm gm--welcome" role="dialog" aria-modal="true" aria-labelledby="wel-h">
         <h2 id="wel-h">{t('欢迎使用 Microwave', 'Welcome to Microwave')}</h2>
         <p>{t('在这里搭建微服务系统，加流量、注入故障，看它在哪里、怎么撑不住。', 'Build a microservice system, add traffic, inject faults, and see where and how it gives way.')}</p>
-        <p>{t('第一次用的话，建议从第 1 课开始：约 6 分钟，边做边学会这个工具。', 'If this is your first time, start with lesson 1: about 6 minutes, and you learn the tool as you go.')}</p>
+        <p>{t(`第一次用的话，建议从第 1 课开始：约 ${LESSONS[0].minutes} 分钟，边做边学会这个工具。`, `If this is your first time, start with lesson 1: about ${LESSONS[0].minutes} minutes, and you learn the tool as you go.`)}</p>
         <div className="wel-actions">
           <button type="button" className="btn btn--primary" onClick={() => start(LESSONS[0].id)}>{t('从第 1 课开始', 'Start lesson 1')}</button>
           <button type="button" className="btn btn--ghost" onClick={dismiss}>{t('直接进入工作台', 'Go to the workbench')}</button>
@@ -232,6 +232,7 @@ export function LessonGuide() {
   const last = l.step === lesson.steps.length - 1;
   const curve = lesson.curve ? lesson.curve(c) : [];
   const bars = lesson.bars ? lesson.bars(c).filter((g) => g.rows.length >= 2) : [];
+  const challenge = lesson.challenge ? LEVELS.find((v) => v.id === lesson.challenge) : undefined;
   const head = t(`第 ${lesson.num} 课 · ${lesson.title.zh}`, `Lesson ${lesson.num} · ${lesson.title.en}`);
 
   if (l.collapsed) {
@@ -285,6 +286,7 @@ export function LessonGuide() {
         <div className="lg-feedback">
           <div className="lg-ok">{t('完成', 'Done')}</div>
           {step.feedback && <Prose text={tx(dyn(step.feedback, c))} />}
+          <WindowNote step={step} live />
         </div>
       )}
 
@@ -292,9 +294,11 @@ export function LessonGuide() {
         {last ? (
           <>
             <button type="button" className="btn btn--primary" onClick={() => l.exit(true)}>{t('用这个拓扑继续自由实验', 'Keep experimenting here')}</button>
-            {lesson.challenge
-              ? <button type="button" className="btn btn--ghost" onClick={() => l.pickLevel(lesson.challenge!)}>{t('去挑战推荐关卡', 'Try the matching level')}</button>
-              : <button type="button" className="btn btn--ghost" onClick={() => l.openList('challenges')}>{t('看看挑战关卡', 'See the challenges')}</button>}
+            {challenge && isUnlocked(challenge.id, useGame.getState().progress)
+              ? <button type="button" className="btn btn--ghost" onClick={() => l.pickLevel(challenge.id)}>{t(`去挑战第 ${challenge.num} 关`, `Try level ${challenge.num}`)}</button>
+              : <button type="button" className="btn btn--ghost" onClick={() => l.openList('challenges')}>
+                  {challenge ? t(`看看挑战关卡（推荐第 ${challenge.num} 关，还没解锁）`, `See the challenges (level ${challenge.num} is recommended, not unlocked yet)`) : t('看看挑战关卡', 'See the challenges')}
+                </button>}
             <button type="button" className="btn btn--ghost" onClick={() => l.openList('lessons')}>{t('课程列表', 'Lessons')}</button>
             <button type="button" className="btn btn--ghost" onClick={() => l.exit(false)}>{t('退出并恢复工作台', 'Leave and restore my workbench')}</button>
           </>
@@ -308,6 +312,25 @@ export function LessonGuide() {
       </footer>
       </>}
     </section>
+  );
+}
+
+/** Says which window a step's measured numbers cover, since the top bar shows the last 5 seconds and
+ *  keeps changing after the step is done. `live` adds a button to pause and compare. */
+function WindowNote({ step, live }: { step: Step; live?: boolean }) {
+  const t = useT();
+  const running = useStore((s) => s.running);
+  if (step.kind !== 'do' || !step.hold || (!step.measure && !step.sweep)) return null;
+  const settle = step.settle ?? 0;
+  const secs = Math.max(1, Math.round(step.hold - settle));
+  const span = secs >= 120 ? t(`${Math.round(secs / 60)} 分钟`, `${Math.round(secs / 60)} minutes`) : t(`${secs} 秒`, `${secs} seconds`);
+  return (
+    <p className="lg-window">
+      {t(`这一步的数字是最后 ${span}的统计`, `This step's numbers cover its last ${span}`)}
+      {settle > 0 && t(`（改动后的前 ${settle} 秒是过渡，不计入）`, ` (the first ${settle} s after the change are a transition and not counted)`)}
+      {t('。顶栏和卡片显示的是最近 5 秒，仿真继续运行后会和这里不同。', '. The top bar and cards show the last 5 seconds, so they drift from these as the simulation keeps running.')}
+      {live && running && <> <button type="button" className="link" onClick={() => useStore.getState().pause()}>{t('暂停，对照一下', 'Pause to compare')}</button></>}
+    </p>
   );
 }
 
@@ -340,7 +363,7 @@ function ReviewStep({ lessonId, index }: { lessonId: string; index: number }) {
         </ul>
       )}
       {step.kind === 'do' && (snap?.feedback
-        ? <div className="lg-feedback"><div className="lg-ok">{t('完成', 'Done')}</div><Prose text={tx(snap.feedback)} /></div>
+        ? <div className="lg-feedback"><div className="lg-ok">{t('完成', 'Done')}</div><Prose text={tx(snap.feedback)} /><WindowNote step={step} /></div>
         : !snap?.feedback && step.feedback && <p className="lg-note">{t('这一步当时跳过了，没有实测结果。', 'You skipped this step, so there is no measured result.')}</p>)}
       <footer className="lg-foot">
         <button type="button" className="btn btn--primary" onClick={() => l.setReview(null)}>{t('回到当前步骤', 'Back to the current step')}</button>

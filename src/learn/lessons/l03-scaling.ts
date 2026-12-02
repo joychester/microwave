@@ -133,6 +133,7 @@ export const lesson03: Lesson = {
   title: L('垂直扩展与水平扩展', 'Scaling up and scaling out'),
   summary: L('同样 4 个核，做成一个大实例还是几个小实例？比较延迟、实例故障的影响，以及加核到底加了什么。', 'Same 4 cores: one big instance or several small ones? Compare latency, what a crash does, and what more cores really buy.'),
   minutes: 9,
+  challenge: 'scale-out',
   speed: 5,
   make,
   bars,

@@ -215,8 +215,14 @@ export function analyze(topo: Topology, targetRps?: number, targetUtil = 0.7, tS
         e.util = rho;
         e.utilKind = hot > 0 ? L('最热分片', 'hottest shard') : L('分片', 'shards');
         e.latency = wq + S + miss * downstream(id, 1);
-        const denom = targetUtil - ops * hot * S;
-        e.plan = [{ label: L('分片数', 'Shards'), param: 'shards', current: shards, needed: denom > 0 ? Math.max(1, Math.ceil((ops * (1 - hot) * S) / denom)) : shards }];
+        // sized at the planned load directly: rounding at today's load and then scaling up would give a
+        // different answer depending on what traffic happens to be running
+        const cacheCapFor = (scale: number) => {
+          const o = ops * scale, denom = targetUtil - o * hot * S;
+          return denom > 0 ? Math.max(1, Math.ceil((o * (1 - hot) * S) / denom)) : shards;
+        };
+        e.plan = [{ label: L('分片数', 'Shards'), param: 'shards', current: shards, needed: cacheCapFor(1) }];
+        (e as NodeEstimate & { capFor?: (s: number) => number }).capFor = cacheCapFor;
         if (hot > 0 && ops * hot * S >= targetUtil) e.note = L('热点 key 单分片已超出目标利用率，加分片无效，需要拆 key 或本地缓存', 'The hot key alone exceeds the target on one shard. More shards won’t help; split the key or add a local cache');
         break;
       }
@@ -257,7 +263,31 @@ export function analyze(topo: Topology, targetRps?: number, targetUtil = 0.7, tS
           connDemand += Math.max(1, num(from.p, 'instances')) * num(ep, 'poolSize');
         }
         if (connDemand > num(p, 'maxConnections')) e.note = L(`调用方连接池总和 ${connDemand} 超过最大连接数 ${num(p, 'maxConnections')}，扩容调用方时会被拒绝`, `Callers’ pools add up to ${connDemand}, above the ${num(p, 'maxConnections')} connection limit; scaling callers out will hit refusals`);
-        e.plan = [{ label: L('主库并行数', 'Parallel executions'), param: 'workers', current: w, needed: Math.max(1, Math.ceil((lp * Seff) / targetUtil)) }];
+        // How many parallel executions keep the primary at the target utilization. Contention (USL) grows with
+        // concurrency, and concurrency is capped by the worker count, so the answer must be found with the
+        // inflation worked out for each candidate: sizing from today's capped figure asks for more every time
+        // you apply it.
+        const seffAt = (lam: number, cap: number) => {
+          let x = Sp;
+          for (let k = 0; k < 30; k++) {
+            const N = Math.max(1, Math.min(cap, lam * x));
+            x = Sp * (1 + alpha * (N - 1) + beta * N * (N - 1));
+          }
+          return x;
+        };
+        const dbCapFor = (scale: number) => {
+          const lam = lp * scale;
+          if (!(lam > 0)) return 1;
+          let best = 1, bestU = Infinity;
+          for (let c = Math.max(1, Math.floor((lam * Sp) / targetUtil)); c <= 4096; c++) {
+            const u = (lam * seffAt(lam, c)) / c;
+            if (u <= targetUtil) return c;
+            if (u < bestU - 1e-9) { bestU = u; best = c; } else if (c > best + 64) break; // past the USL peak: more won't help
+          }
+          return best;
+        };
+        e.plan = [{ label: L('主库并行数', 'Parallel executions'), param: 'workers', current: w, needed: dbCapFor(1) }];
+        (e as NodeEstimate & { capFor?: (s: number) => number }).capFor = dbCapFor;
         break;
       }
       case 'external': {
@@ -269,8 +299,10 @@ export function analyze(topo: Topology, targetRps?: number, targetUtil = 0.7, tS
         e.latency = S;
         e.util = Math.max(byRate, byConc);
         e.utilKind = byConc > byRate ? L('并发配额', 'concurrency quota') : L('速率配额', 'rate quota');
-        if (byConc > byRate) e.plan = [{ label: L('并发上限', 'Concurrent limit'), param: 'maxConcurrent', current: cap, needed: Math.max(1, Math.ceil((lms * S) / targetUtil)) }];
-        else if (q > 0) e.plan = [{ label: L('配额（rps）', 'Quota (rps)'), param: 'quotaRps', current: q, needed: Math.max(1, Math.ceil(l / targetUtil)) }];
+        const extCapFor = (scale: number) => byConc > byRate ? Math.max(1, Math.ceil((lms * scale * S) / targetUtil)) : Math.max(1, Math.ceil((l * scale) / targetUtil));
+        if (byConc > byRate) e.plan = [{ label: L('并发上限', 'Concurrent limit'), param: 'maxConcurrent', current: cap, needed: extCapFor(1) }];
+        else if (q > 0) e.plan = [{ label: L('配额（rps）', 'Quota (rps)'), param: 'quotaRps', current: q, needed: extCapFor(1) }];
+        if (e.plan) (e as NodeEstimate & { capFor?: (s: number) => number }).capFor = extCapFor;
         if (e.plan) e.note = L('配额由对方决定，提高它意味着升级套餐或改合同；否则要在调用方限流、加缓存或排队削峰', 'The provider sets this quota. Raising it means a bigger plan or contract; otherwise throttle callers, cache responses or queue the work');
         break;
       }
@@ -286,8 +318,9 @@ export function analyze(topo: Topology, targetRps?: number, targetUtil = 0.7, tS
         if (proc > 0) worst = (lms * proc) / Math.max(1, eff);
         e.util = worst;
         e.utilKind = L('消费能力', 'consumer capacity');
-        const need = proc > 0 ? Math.ceil((lms * proc) / targetUtil) : 1;
-        e.plan = [{ label: L('消费者数', 'Consumers'), param: 'consumers', current: num(p, 'consumers'), needed: need, limit: num(p, 'partitions') }];
+        const queueCapFor = (scale: number) => (proc > 0 ? Math.max(1, Math.ceil((lms * scale * proc) / targetUtil)) : 1);
+        e.plan = [{ label: L('消费者数', 'Consumers'), param: 'consumers', current: num(p, 'consumers'), needed: queueCapFor(1), limit: num(p, 'partitions') }];
+        (e as NodeEstimate & { capFor?: (s: number) => number }).capFor = queueCapFor;
         break;
       }
     }

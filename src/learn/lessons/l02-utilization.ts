@@ -72,7 +72,7 @@ export const lesson02: Lesson = {
       title: L('先预测', 'Predict first'),
       body: L(
         '起点已经搭好："用户流量"每秒发 100 个请求，交给一个微服务处理。这个微服务只有 1 个实例、2 个核。\n\n先猜一下：如果流量翻倍到每秒 200 个，平均延迟会变成现在的几倍？',
-        'The starting point is ready: the traffic source sends 100 requests a second to a service with just 1 instance and 2 cores.\n\nGuess first: if traffic doubles to 200 a second, how many times today\'s average latency will it be?',
+        'The starting point is ready: the traffic source sends 100 requests a second to a service with just 1 instance and 2 cores.\n\nGuess first: if traffic doubles to 200 a second, how will average latency compare with now?',
       ),
       options: DOUBLE_OPTIONS,
     },
@@ -81,8 +81,8 @@ export const lesson02: Lesson = {
       kind: 'do',
       title: L('测一个基线', 'Measure a baseline'),
       body: L(
-        '点"运行"，在每秒 100 个请求下跑 20 秒，作为对比的基线。',
-        'Press Run and let it run for 20 seconds at 100 requests a second. This is the baseline to compare against.',
+        '点"运行"，在每秒 100 个请求下跑 20 秒，作为对比的基线。\n\n这一课主要看**平均延迟**：顶栏的"平均延迟"，或者微服务卡片上 p95 下面的小字"均"。',
+        'Press Run and let it run for 20 seconds at 100 requests a second. This is the baseline to compare against.\n\nThis lesson mostly looks at **average latency**: Avg latency in the top bar, or the small "avg" under p95 on the service card.',
       ),
       highlight: (c) => (c.running ? null : '[data-learn="run"]'),
       check: (c) => rps(c) === BASE && !!mainService(c),
@@ -161,8 +161,8 @@ export const lesson02: Lesson = {
         const ok = isFinite(ms);
         const u200 = ok ? (200 * ms) / 2000 : NaN;
         return {
-          zh: `两条规律就能解释。\n\n**第一条是利用率定律：利用率 = 流量 × 每个请求占用的 CPU 时间 ÷ 核数**。${ok ? `从你的基线算，每个请求约占 ${ms.toFixed(1)}ms CPU，所以 200/s 时利用率约 200 × ${ms.toFixed(1)}ms ÷ 2 核 ≈ ${fmtPct(u200)}。` : ''}\n\n第二条是排队：请求是随机到达的，就算平均够用，也常常几个请求同时挤进来，后来的只能等。利用率越高，撞车越频繁，**等待时间大致按 1 ÷ (1 − 利用率) 增长**：\n\n• 50% 时约 2 倍\n• 80% 时约 5 倍\n• 90% 时约 10 倍\n• 95% 时约 20 倍\n\n**这就是曲线前面平、后面陡的原因**：从 50% 到 80% 只多等一点，从 90% 到 95% 等待却直接翻倍。`,
-          en: `Two rules explain it.\n\n**The first is the utilization law: utilization = traffic × CPU time per request ÷ cores**. ${ok ? `From your baseline each request uses about ${ms.toFixed(1)}ms of CPU, so at 200/s utilization is about 200 × ${ms.toFixed(1)}ms ÷ 2 cores ≈ ${fmtPct(u200)}.` : ''}\n\nThe second is queueing: requests arrive at random, so even when capacity is enough on average, several often arrive together and the later ones wait. The higher the utilization, the more often that happens; **waiting grows roughly as 1 ÷ (1 − utilization)**:\n\n• about 2× at 50%\n• about 5× at 80%\n• about 10× at 90%\n• about 20× at 95%\n\n**That is why the curve is flat first and steep later**: going from 50% to 80% adds a little waiting, but going from 90% to 95% doubles it.`,
+          zh: `两条规律就能解释。\n\n**第一条是利用率定律：利用率 = 流量 × 每个请求占用的 CPU 时间 ÷ 核数**。${ok ? `从你的基线算，每个请求约占 ${ms.toFixed(1)}ms CPU，所以 200/s 时利用率约 200 × ${ms.toFixed(1)}ms ÷ 2 核 ≈ ${fmtPct(u200)}。` : ''}\n\n第二条是排队：请求是随机到达的，就算平均够用，也常常几个请求同时挤进来，后来的只能等。利用率越高，撞车越频繁，**响应时间（排队加处理）大致是处理时间的 1 ÷ (1 − 利用率) 倍**：\n\n• 50% 时约 2 倍\n• 80% 时约 5 倍\n• 90% 时约 10 倍\n• 95% 时约 20 倍\n\n**这就是曲线前面平、后面陡的原因**：从 50% 到 80% 只慢一点，从 90% 到 95% 响应时间却直接翻倍。其中纯排队等待的部分是 利用率 ÷ (1 − 利用率) 倍：50% 时 1 倍，80% 时 4 倍，90% 时 9 倍。`,
+          en: `Two rules explain it.\n\n**The first is the utilization law: utilization = traffic × CPU time per request ÷ cores**. ${ok ? `From your baseline each request uses about ${ms.toFixed(1)}ms of CPU, so at 200/s utilization is about 200 × ${ms.toFixed(1)}ms ÷ 2 cores ≈ ${fmtPct(u200)}.` : ''}\n\nThe second is queueing: requests arrive at random, so even when capacity is enough on average, several often arrive together and the later ones wait. The higher the utilization, the more often that happens; **response time (queueing plus service) is roughly 1 ÷ (1 − utilization) times the service time**:\n\n• about 2× at 50%\n• about 5× at 80%\n• about 10× at 90%\n• about 20× at 95%\n\n**That is why the curve is flat first and steep later**: going from 50% to 80% adds a little, but going from 90% to 95% doubles the response time. The queueing part alone is utilization ÷ (1 − utilization) times the service time: 1× at 50%, 4× at 80%, 9× at 90%.`,
         };
       },
     },
@@ -183,10 +183,10 @@ export const lesson02: Lesson = {
         const lo = pt(BASE), hi = pt(200);
         const f = (v: number) => v.toFixed(1);
         const zhNums = lo
-          ? `\n\n用你测到的数字算一下。${BASE}/s 时，每个请求在服务里平均待 ${f(lo.w)}ms，所以 L = ${BASE} × ${f(lo.w)}ms ≈ ${f(lo.l)}：平均同时有约 ${f(lo.l)} 个请求在服务里。每个请求占一个线程，这个实例有 ${threads} 个线程，平均应该有约 ${f(lo.l)} 个线程在忙；实测线程占用 ${(lo.busy * 100).toFixed(1)}%，也就是 ${threads} × ${(lo.busy * 100).toFixed(1)}% ≈ ${f(lo.busy * threads)} 个，对得上。${hi ? `\n\n200/s 时，每个请求平均待 ${f(hi.w)}ms，L = 200 × ${f(hi.w)}ms ≈ ${f(hi.l)}。流量只翻了一倍，同时在服务里的请求却是 ${f(hi.l / lo.l)} 倍：多出来的都是在排队等 CPU 的。` : ''}`
+          ? `\n\n用你测到的数字算一下。${BASE}/s 时，每个请求在服务里平均待 ${f(lo.w)}ms，所以 L = ${BASE} × ${f(lo.w)}ms ≈ ${f(lo.l)}：平均同时有约 ${f(lo.l)} 个请求在服务里。每个请求占一个线程，这个实例有 ${threads} 个线程，平均应该有约 ${f(lo.l)} 个线程在忙；实测线程占用 ${(lo.busy * 100).toFixed(1)}%，也就是 ${threads} × ${(lo.busy * 100).toFixed(1)}% ≈ ${f(lo.busy * threads)} 个，对得上（线程占用是课程单独统计的，界面上没有直接显示）。${hi ? `\n\n200/s 时，每个请求平均待 ${f(hi.w)}ms，L = 200 × ${f(hi.w)}ms ≈ ${f(hi.l)}。流量只翻了一倍，同时在服务里的请求却是 ${f(hi.l / lo.l)} 倍：多出来的都是在排队等 CPU 的。` : ''}`
           : '';
         const enNums = lo
-          ? `\n\nTry it with your own numbers. At ${BASE}/s each request spends ${f(lo.w)}ms in the service on average, so L = ${BASE} × ${f(lo.w)}ms ≈ ${f(lo.l)}: about ${f(lo.l)} requests are in the service at any moment. Each holds a thread, and this instance has ${threads}, so about ${f(lo.l)} threads should be busy on average; you measured ${(lo.busy * 100).toFixed(1)}% of them busy, ${threads} × ${(lo.busy * 100).toFixed(1)}% ≈ ${f(lo.busy * threads)}, a match.${hi ? `\n\nAt 200/s each request spends ${f(hi.w)}ms, so L = 200 × ${f(hi.w)}ms ≈ ${f(hi.l)}. Traffic only doubled, yet ${f(hi.l / lo.l)}× as many requests are in the service at once: the extra ones are waiting for CPU.` : ''}`
+          ? `\n\nTry it with your own numbers. At ${BASE}/s each request spends ${f(lo.w)}ms in the service on average, so L = ${BASE} × ${f(lo.w)}ms ≈ ${f(lo.l)}: about ${f(lo.l)} requests are in the service at any moment. Each holds a thread, and this instance has ${threads}, so about ${f(lo.l)} threads should be busy on average; you measured ${(lo.busy * 100).toFixed(1)}% of them busy, ${threads} × ${(lo.busy * 100).toFixed(1)}% ≈ ${f(lo.busy * threads)}, a match (the lesson measures thread occupancy itself; the interface doesn't show it directly).${hi ? `\n\nAt 200/s each request spends ${f(hi.w)}ms, so L = 200 × ${f(hi.w)}ms ≈ ${f(hi.l)}. Traffic only doubled, yet ${f(hi.l / lo.l)}× as many requests are in the service at once: the extra ones are waiting for CPU.` : ''}`
           : '';
         return {
           zh: `排队论里还有一条最常用的规律，**叫利特尔定律（Little's law）**：\n\nL = λ × W\n\n• L：系统里平均同时有多少个请求（正在处理的 + 正在排队的）\n• λ：每秒到达多少个请求\n• W：每个请求在系统里平均待多久（换成秒）${zhNums}\n\n它几乎不需要前提：不管请求怎么到达、处理时间怎么分布，**只要系统稳定（长期看进来多少就出去多少）就成立**。220/s 超过了上限，进来的比出去的多，队伍一直变长，所以那一档的延迟一直在涨，算不出一个稳定的平均值。\n\n"系统"可以随便划：整个服务、一个线程池、一个连接池、一个队列都行。所以它到处有用：\n\n• 池子要开多大：连接数 ≈ 每秒查询数 × 每次查询时间（第 4 课会用到）\n• 从积压算等待：队列里积压 6000 条、每秒处理 200 条，新消息大约要等 30 秒\n• 从并发上限算吞吐上限：50 个线程、每个请求 100ms，最多每秒处理 500 个`,

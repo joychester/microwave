@@ -111,6 +111,7 @@ export const lesson04: Lesson = {
   title: L('数据库与连接池', 'Databases and connection pools'),
   summary: L('服务 CPU 很闲，却因为等数据库连接而又慢又报错。用利特尔定律定连接池大小，再看看为什么连接池不是越大越好。', 'A service with idle CPU is slow and failing because it waits for database connections. Size the pool with Little\'s law, then see why a bigger pool isn\'t better.'),
   minutes: 10,
+  challenge: 'db-relief',
   speed: 5,
   make,
   bars,
@@ -160,8 +161,8 @@ export const lesson04: Lesson = {
         const need = (per * q) / 1000;
         const ok = q > 0;
         return {
-          zh: `每个请求在等连接的时候，一直占着服务的一个线程。连接不够，线程就被一个个占住；**线程占满了，CPU 再闲也接不了新请求**。\n\n需要多少连接，可以用第 2 课学过的利特尔定律（L = λ × W）算：**同时在用的连接数 ≈ 每秒查询数 × 每次查询的时间**。${ok ? `每个实例每秒查 ${per} 次，刚才测到每次查询约 ${fmtLatency(q)}，所以平均要 ${per} × ${fmtLatency(q)} ≈ ${need.toFixed(1)} 个连接同时在用。` : ''}连接池只有 ${SMALL} 个，${ok && need > SMALL ? '平均都不够，' : ''}再加上请求是随机到达的，经常一下子来好几个，就只能排队。\n\n所以**连接池要按平均值再留几倍余量**。下一步把它设成 ${FIX}。`,
-          en: `While a request waits for a connection it keeps one of the service's threads. With too few connections the threads fill up one by one, and **once they are all taken the service can't accept new requests however idle its CPU is**.\n\nLittle's law from lesson 2 (L = λ × W) tells you how many connections you need: **connections in use ≈ queries per second × time per query**. ${ok ? `Each instance runs ${per} queries a second and you measured about ${fmtLatency(q)} per query, so on average ${per} × ${fmtLatency(q)} ≈ ${need.toFixed(1)} connections are in use at once.` : ''} The pool has only ${SMALL}${ok && need > SMALL ? ', not even enough on average,' : ''} and requests arrive at random, often several at once, so they queue.\n\nSo **size the pool at a few times the average**. Next, set it to ${FIX}.`,
+          zh: `每个请求在等连接的时候，一直占着服务的一个线程。连接不够，线程就被一个个占住；**线程占满了，CPU 再闲也接不了新请求**。\n\n需要多少连接，可以用第 2 课学过的利特尔定律（L = λ × W）算：**同时在用的连接数 ≈ 每秒查询数 × 每次查询的时间**。${ok ? `每个实例每秒查 ${per} 次，刚才测到每次查询约 ${fmtLatency(q)}（点 Postgres，检查器里的"平均"就是这个量，那里显示的是最近 5 秒），所以平均要 ${per} × ${fmtLatency(q)} ≈ ${need.toFixed(1)} 个连接同时在用。` : ''}连接池只有 ${SMALL} 个，${ok && need > SMALL ? '平均都不够，' : ''}再加上请求是随机到达的，经常一下子来好几个，就只能排队。\n\n所以**连接池要按平均值再留几倍余量**。下一步把它设成 ${FIX}。`,
+          en: `While a request waits for a connection it keeps one of the service's threads. With too few connections the threads fill up one by one, and **once they are all taken the service can't accept new requests however idle its CPU is**.\n\nLittle's law from lesson 2 (L = λ × W) tells you how many connections you need: **connections in use ≈ queries per second × time per query**. ${ok ? `Each instance runs ${per} queries a second and you measured about ${fmtLatency(q)} per query (click Postgres: Avg in the inspector is the same quantity, over the last 5 s), so on average ${per} × ${fmtLatency(q)} ≈ ${need.toFixed(1)} connections are in use at once.` : ''} The pool has only ${SMALL}${ok && need > SMALL ? ', not even enough on average,' : ''} and requests arrive at random, often several at once, so they queue.\n\nSo **size the pool at a few times the average**. Next, set it to ${FIX}.`,
         };
       },
     },
@@ -170,8 +171,8 @@ export const lesson04: Lesson = {
       kind: 'do',
       title: L('调大连接池', 'Enlarge the pool'),
       body: L(
-        `点击微服务和 Postgres 之间那条连线上的标签，在右侧"连接池"分组里把"每实例连接池大小"改成 ${FIX}。保持运行，观察 20 秒。`,
-        `Click the label on the line between the service and Postgres, and under Connection pool on the right set Pool size per instance to ${FIX}. Keep it running and watch for 20 seconds.`,
+        `点击微服务和 Postgres 之间那条连线上的标签，在右侧"连接池"分组里把"每实例连接池大小"改成 ${FIX}。保持运行，观察 20 秒。\n\n改完的头几秒，数字可能先变差再好转：之前堆积的请求要先排空。这是正常的，课程会等稳定以后才开始计数。`,
+        `Click the label on the line between the service and Postgres, and under Connection pool on the right set Pool size per instance to ${FIX}. Keep it running and watch for 20 seconds.\n\nFor the first few seconds after the change the numbers may get worse before they get better, while the requests that piled up drain. That is normal; the lesson only starts counting once things settle.`,
       ),
       highlight: (c) => pointAtPool(c, FIX) ?? (c.running ? null : '[data-learn="run"]'),
       check: (c) => rps(c) === LOAD && pool(c) === FIX && !slowFault(c),
@@ -201,7 +202,7 @@ export const lesson04: Lesson = {
       id: 'big',
       kind: 'do',
       title: L('开到很大', 'Make it huge'),
-      body: L(`把"每实例连接池大小"改成 ${BIG}，观察 20 秒。`, `Set Pool size per instance to ${BIG} and watch for 20 seconds.`),
+      body: L(`把"每实例连接池大小"改成 ${BIG}，观察 20 秒。\n\n改完的头几秒，数字可能先变差再好转：之前堆积的请求要先排空。这是正常的，课程会等稳定以后才开始计数。`, `Set Pool size per instance to ${BIG} and watch for 20 seconds.\n\nFor the first few seconds after the change the numbers may get worse before they get better, while the requests that piled up drain. That is normal; the lesson only starts counting once things settle.`),
       highlight: (c) => pointAtPool(c, BIG),
       check: (c) => rps(c) === LOAD && pool(c) === BIG && !slowFault(c),
       hold: 20,

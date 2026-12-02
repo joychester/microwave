@@ -122,7 +122,7 @@ export function FaultPreview({ node, spec, vals, dur, rec }: { node: NodeCfg; sp
       {impact && impact.rows.length > 0 && (
         <div className="fp-est">
           <div className="fp-est-h">
-            <span>{t('影响预估', 'Estimated impact')}</span>
+            <span>{t('如果注入：影响预估', 'If injected: estimated impact')}</span>
             <span className="fp-est-note" title={t('用容量公式算的稳态，故障期间的平均情况。不含重试、超时和故障一层层传开的过程，以运行结果为准。', 'Steady state from the capacity formulas, averaged over the fault. Leaves out retries, timeouts and how the failure spreads over time; the run shows those.')}>{t('稳态估算', 'steady state')}</span>
           </div>
           <table>

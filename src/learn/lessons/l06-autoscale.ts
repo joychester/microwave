@@ -137,6 +137,7 @@ export const lesson06: Lesson = {
   title: L('自动扩缩容', 'Autoscaling'),
   summary: L('流量突然翻倍，自动扩缩容要等将近一分钟才补上；目标利用率在余量和成本之间取舍。', 'Traffic doubles suddenly and autoscaling takes almost a minute to catch up; the target utilization trades headroom for cost.'),
   minutes: 14,
+  challenge: 'black-friday',
   speed: 5,
   make,
   bars,

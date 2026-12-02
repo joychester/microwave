@@ -108,8 +108,10 @@ export const useLearn = create<LearnState>((set, get) => ({
       backup = useStore.getState().topology;
       save(LS_BACKUP, backup);
       save(LS_DURATION, useRuns.getState().duration);
-      useRuns.getState().setDuration(LESSON_DURATION);
     }
+    // every lesson runs with the long run length, also when one lesson follows another
+    // (lesson 1 has the learner shorten it, and that must not carry over)
+    useRuns.getState().setDuration(LESSON_DURATION);
     st.pause();
     st.setScenario(null);
     st.setTopology(lesson.make(st.lang), { reset: true });

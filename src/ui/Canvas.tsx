@@ -86,11 +86,14 @@ const SimNode = memo(function SimNode({ id, data, selected }: NodeProps<SimNodeT
   else if (cfg.type === 'queue') instances = t(`${cfg.params.partitions} 分区`, `${cfg.params.partitions} partitions`);
   else if (cfg.type === 'external') instances = Number(cfg.params.quotaRps) > 0 ? t(`配额 ${fmtRate(Number(cfg.params.quotaRps))}/s`, `quota ${fmtRate(Number(cfg.params.quotaRps))}/s`) : t('不限配额', 'no quota');
 
-  const stats: { k: string; v: string; tone?: 'crit' | 'warn' }[] = [];
+  const stats: { k: string; v: string; tone?: 'crit' | 'warn'; sub?: string }[] = [];
+  // the mean in small print under the percentile: the gap between the two is the tail
+  // (not on the narrow load-balancer cards, whose latency is only their backends' passed through)
+  const avgSub = cfg.type !== 'lb' && win && win.mean !== undefined && isFinite(win.mean) ? t(`均 ${fmtLatency(win.mean)}`, `avg ${fmtLatency(win.mean)}`) : undefined;
   if (cfg.type === 'client') {
     const planned = isProgram(cfg.params.traffic) ? evalProgram(cfg.params.traffic, 0) : Number(cfg.params.rps);
     stats.push({ k: t('发出', 'Sent'), v: win ? `${fmtRate(win.arr)}/s` : `${fmtRate(planned)}/s` });
-    stats.push({ k: pct, v: win ? fmtLatency(win[pct] ?? win.p99) : '—', tone: win && (win[pct] ?? win.p99) > Number(cfg.params.sloP99) ? 'crit' : undefined });
+    stats.push({ k: pct, v: win ? fmtLatency(win[pct] ?? win.p99) : '—', tone: win && (win[pct] ?? win.p99) > Number(cfg.params.sloP99) ? 'crit' : undefined, sub: avgSub });
     stats.push({ k: t('可用性', 'Avail.'), v: sysAvail !== null ? fmtAvail(sysAvail) : '—', tone: sysAvail !== null && sysAvail < Number(cfg.params.sloAvail) ? 'crit' : undefined });
   } else if (cfg.type === 'queue') {
     stats.push({ k: t('写入', 'In'), v: s ? `${fmtRate(s.ok)}/s` : '—' });
@@ -98,7 +101,7 @@ const SimNode = memo(function SimNode({ id, data, selected }: NodeProps<SimNodeT
     stats.push({ k: t('积压', 'Lag'), v: s ? fmtCount(s.extra.lag ?? 0) : '—', tone: health === 'crit' ? 'crit' : health === 'warn' ? 'warn' : undefined });
   } else {
     stats.push({ k: t('流量', 'Traffic'), v: win ? `${fmtRate(win.arr)}/s` : '—' });
-    stats.push({ k: pct, v: win ? fmtLatency(win[pct] ?? win.p99) : '—' });
+    stats.push({ k: pct, v: win ? fmtLatency(win[pct] ?? win.p99) : '—', sub: avgSub });
     stats.push({ k: t('错误', 'Errors'), v: s ? (total > 0 ? fmtPct(errRate, errRate < 0.1 && errRate > 0 ? 1 : 0) : '0%') : '—', tone: errRate > 0.05 ? 'crit' : errRate > 0.005 ? 'warn' : undefined });
   }
 
@@ -151,7 +154,7 @@ const SimNode = memo(function SimNode({ id, data, selected }: NodeProps<SimNodeT
       </div>
       <dl className="sn-stats">
         {stats.map((x) => (
-          <div key={x.k} className={x.tone ? `is-${x.tone}` : ''}><dt>{x.k}</dt><dd>{x.v}</dd></div>
+          <div key={x.k} className={x.tone ? `is-${x.tone}` : ''}><dt>{x.k}</dt><dd>{x.v}</dd>{x.sub && <dd className="sn-sub" title={t('最近 5 秒的平均延迟', 'Mean latency over the last 5 s')}>{x.sub}</dd>}</div>
         ))}
       </dl>
       {ul && (
@@ -314,7 +317,7 @@ export function Canvas() {
   const removeNodes = useStore((s) => s.removeNodes);
   const removeEdges = useStore((s) => s.removeEdges);
   const showToast = useStore((s) => s.showToast);
-  const { screenToFlowPosition, fitView } = useReactFlow();
+  const { screenToFlowPosition, fitView, getNodes, getViewport } = useReactFlow();
   const gameMode = useGame((g) => g.mode);
   const level = levelById(useGame((g) => g.levelId));
   const challengeLevel = gameMode === 'challenge' ? level : null;
@@ -353,6 +356,32 @@ export function Canvas() {
         : { padding: 0.06, duration: 300 }), 60);
     return () => clearTimeout(h);
   }, [loadSeq, fitView, inChallenge, learning, nodeCount]);
+
+  // When the canvas area changes size (the dock opens or closes, the inspector appears, the window is
+  // resized) the nodes can end up entirely outside the visible area, leaving an empty grid. If not a single
+  // node is in view any more, fit again; if some still are, leave the learner's pan and zoom alone.
+  const boxRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    let h: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
+      const ns = getNodes();
+      if (!ns.length) return;
+      const { x, y, zoom } = getViewport();
+      const w = el.clientWidth, hgt = el.clientHeight;
+      if (w < 40 || hgt < 40) return;
+      const seen = ns.some((n) => {
+        const nw = n.measured?.width ?? 200, nh = n.measured?.height ?? 100;
+        const l = n.position.x * zoom + x, t = n.position.y * zoom + y;
+        return l < w && l + nw * zoom > 0 && t < hgt && t + nh * zoom > 0;
+      });
+      if (!seen) fitView({ padding: 0.08, duration: 300 });
+    };
+    const ro = new ResizeObserver(() => { clearTimeout(h); h = setTimeout(check, 250); });
+    ro.observe(el);
+    return () => { ro.disconnect(); clearTimeout(h); };
+  }, [getNodes, getViewport, fitView]);
 
   const markerColor = theme === 'dark' ? '#7d8a97' : '#8593a0';
   const edges: FlowEdgeT[] = useMemo(() => {
@@ -412,7 +441,7 @@ export function Canvas() {
   }, [addNode, screenToFlowPosition, lang, challengeLevel]);
 
   return (
-    <div className="canvas" onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }} onDrop={onDrop}>
+    <div className="canvas" ref={boxRef} onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }} onDrop={onDrop}>
       <ArrowDefs color={markerColor} />
       <ReactFlow<SimNodeT, FlowEdgeT>
         nodes={nodes}

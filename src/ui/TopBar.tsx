@@ -23,6 +23,8 @@ export function TopBar() {
   const speed = useStore((s) => s.speed);
   const setSpeed = useStore((s) => s.setSpeed);
   const simTime = useStore((s) => s.simTime);
+  // the last timed run has finished: pressing play starts a new run, with the run clock back at 0
+  const runOver = useRuns((r) => r.acc === null && r.baseT > 0);
   const achieved = useStore((s) => s.achieved);
 
   const lagging = running && achieved > 0 && achieved < speed * 0.8 && simTime > 3000;
@@ -87,7 +89,7 @@ export function TopBar() {
           {running
             ? <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3" width="3" height="10" rx="1" fill="currentColor" /><rect x="9.5" y="3" width="3" height="10" rx="1" fill="currentColor" /></svg>
             : <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.8v10.4L13 8z" fill="currentColor" /></svg>}
-          <span>{running ? t('暂停', 'Pause') : simTime > 0 ? t('继续', 'Resume') : t('运行', 'Run')}</span>
+          <span>{running ? t('暂停', 'Pause') : simTime > 0 && runOver && !challenge ? t('开始新一轮', 'Start a new run') : simTime > 0 ? t('继续', 'Resume') : t('运行', 'Run')}</span>
         </button>
         {!challenge && <button type="button" className="btn btn--ghost" onClick={reset} title={t('清空指标，从 0 秒重新开始', 'Clear metrics and restart from 0 s')}>{t('重置', 'Reset')}</button>}
         <div className="seg seg--speed" role="radiogroup" aria-label={t('仿真速度', 'Simulation speed')}>
@@ -163,7 +165,7 @@ function Kpis() {
   const cost = useGame((g) => g.costNow);
   const items = [
     { k: t('可用性', 'Availability'), v: w ? fmtAvail(w.avail) : '—', note: `SLO ${fmtAvail(sloA)}`, tone: !w ? '' : w.avail < sloA ? 'crit' : '' },
-    { k: t(`${pct} 延迟`, `${pct} latency`), v: w ? fmtLatency(w[pct]) : '—', note: `SLO ${fmtLatency(sloL)}`, tone: !w ? '' : w[pct] > sloL ? 'crit' : w[pct] > sloL * 0.8 ? 'warn' : '' },
+    { k: t(`${pct} 延迟`, `${pct} latency`), v: w ? fmtLatency(w[pct]) : '—', note: t(`SLO ${fmtLatency(sloL)}。显示哪个分位数（p95 或 p99）跟着拓扑的 SLO 设置走，在用户流量的 SLO 里改`, `SLO ${fmtLatency(sloL)}. Which percentile is shown (p95 or p99) follows the topology's SLO, set on the traffic source`), tone: !w ? '' : w[pct] > sloL ? 'crit' : w[pct] > sloL * 0.8 ? 'warn' : '' },
     { k: t('平均延迟', 'Avg latency'), v: w ? fmtLatency(w.avg) : '—', note: t('最近 5 秒所有请求的平均延迟', 'Mean latency of all requests over the last 5 s'), tone: '' },
     { k: t('成功', 'Succeeded'), v: w ? `${fmtRate(w.okRps)}/s` : '—', note: w ? t(`发出 ${fmtRate(w.offered)}/s`, `${fmtRate(w.offered)}/s sent`) : '', tone: '' },
     { k: t('预算燃烧', 'Burn rate'), v: w ? (burn < 0.05 ? '0×' : `${burn >= 100 ? burn.toFixed(0) : burn.toFixed(1)}×`) : '—', note: t('错误预算消耗速度', 'How fast the error budget is being spent'), tone: !w ? '' : burn >= 10 ? 'crit' : burn >= 1 ? 'warn' : '' },
@@ -172,6 +174,7 @@ function Kpis() {
   ];
   return (
     <dl className="kpis" aria-label={t('系统指标（最近 5 秒）', 'System metrics (last 5 s)')}>
+      <div className="kpis-win" title={t('顶栏、节点卡片和检查器里的实时数字都是最近 5 秒的统计', 'Live numbers in the top bar, node cards and inspector all cover the last 5 seconds')}>{t('最近', 'Last')}<br />{t('5 秒', '5 s')}</div>
       {items.map((i) => (
         <div key={i.k} className={`kpi${i.tone ? ` kpi--${i.tone}` : ''}`} title={i.note}>
           <dt>{i.k}</dt>
