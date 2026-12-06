@@ -15,6 +15,7 @@ import { cacheShape, cheHitRatio, topKeyShare } from '../engine/cachemodel';
 import { levelById, useGame } from './game';
 import { isParamLocked } from '../game/levels';
 import { TrafficEditor } from './TrafficEditor';
+import { CallChain } from './CallChain';
 import { PreviewBadge, RealMetrics } from './ObsPanel';
 import { OBS_TYPES, useObs } from './obs';
 
@@ -142,6 +143,12 @@ function NodeInspector({ node }: { node: NodeCfg }) {
       {node.type === 'client' && (
         <Section title={t('流量模型', 'Traffic model')}>
           <TrafficEditor node={node} locked={nodeLocked} />
+        </Section>
+      )}
+
+      {node.type === 'client' && (
+        <Section id="chain" title={t('调用链预览', 'Call chain preview')}>
+          <CallChain clientId={node.id} />
         </Section>
       )}
 

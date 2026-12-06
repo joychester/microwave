@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import * as yaml from 'js-yaml';
 import { SCENARIOS, TOPOLOGY_PRESETS } from '../engine/presets';
+import { NODE_SPECS } from '../engine/specs';
 import type { Topology } from '../engine/types';
 import { useStore } from './store';
 import { useLang, useT } from './i18n';
@@ -371,6 +372,11 @@ function FileMenu({ sandbox }: { sandbox: boolean }) {
     const asJson = json ?? /^[[{]/.test(trimmed);
     const tp = (asJson ? JSON.parse(trimmed) : yaml.load(trimmed)) as Topology;
     if (!tp || typeof tp !== 'object' || !Array.isArray(tp.nodes) || !Array.isArray(tp.edges)) throw new Error(t('缺少 nodes 或 edges', 'missing nodes or edges'));
+    const bad = tp.nodes.find((n) => !n || typeof n.id !== 'string' || !NODE_SPECS[n.type as keyof typeof NODE_SPECS]);
+    if (bad) throw new Error(t(`不认识的组件：${bad?.name ?? bad?.id ?? '?'}（type: ${String(bad?.type)}）`, `unknown component: ${bad?.name ?? bad?.id ?? '?'} (type: ${String(bad?.type)})`));
+    const ids = new Set(tp.nodes.map((n) => n.id));
+    const loose = tp.edges.find((e) => !e || !ids.has(e.from) || !ids.has(e.to));
+    if (loose) throw new Error(t(`连线 ${loose?.id ?? '?'} 的两端不在 nodes 里`, `line ${loose?.id ?? '?'} connects components that aren't in nodes`));
     const name = tp.name || fallbackName;
     setTopology({ name, nodes: tp.nodes, edges: tp.edges, ...(tp.calibration ? { calibration: tp.calibration } : {}) }, { reset: true });
     showToast(t(`已导入“${name}”`, `Imported “${name}”`));

@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Background, BackgroundVariant, BaseEdge, Controls, EdgeLabelRenderer, Handle, Position, ReactFlow,
+  Background, BackgroundVariant, BaseEdge, ControlButton, Controls, EdgeLabelRenderer, Handle, Position, ReactFlow,
   getBezierPath, useNodesState, useReactFlow,
   type Connection, type Edge, type EdgeProps, type Node, type NodeProps,
 } from '@xyflow/react';
@@ -16,6 +16,7 @@ import { CardDelete, CardName, CardQuick } from './CardEdit';
 import { CardProbe } from './CardProbe';
 import { levelById, useGame } from './game';
 import { useLearn } from './learn';
+import { circled, useFlow, useFlowEstimate, useFocusSource, useShownFlow } from './flowPreview';
 import { describeProgram, evalProgram, isProgram } from '../engine/traffic';
 import { useLang, useT, type T } from './i18n';
 import { fmtAvail, fmtCount, fmtLatency, fmtPct, fmtRate, nodeHealth, sloPct, utilLabel, windowNode, windowSys } from './format';
@@ -47,6 +48,17 @@ const SimNode = memo(function SimNode({ id, data, selected }: NodeProps<SimNodeT
   const ul = s ? utilLabel(cfg.type, s, lang) : null;
   const comma = lang === 'en' ? ', ' : '，';
   const running = useStore((st) => st.running);
+  // ---- design-time estimate (shown while there is no measured data) and the traffic-source highlight
+  const flow = useShownFlow();
+  const focus = useFocusSource();
+  const estV = flow ? flow.node[id] ?? 0 : null;
+  const estDrop = flow?.dropped[id] ?? 0;
+  const estHit = useFlow((f) => (f.on && cfg.type === 'cache' ? f.est?.hit[id] : undefined));
+  const dim = !!focus && id !== focus && !(estV !== null && estV > 0);
+  const estTip = focus
+    ? t('设计预估：只算选中的流量源，不含重试和失败', 'Design estimate for the selected traffic source only; retries and failures not included')
+    : t('设计预估：按当前设计算出，不含重试和失败。运行后显示实测值', 'Design estimate from the current design; retries and failures not included. Measured values replace it once you run');
+  const est = (v: number) => `≈${fmtRate(v)}/s`;
 
   // ---- game-feel effects: floating numbers, crash burst, recovery ring
   const [floaters, setFloaters] = useState<{ id: number; text: string; kind: 'dmg' | 'heal' }[]>([]);
@@ -114,7 +126,7 @@ const SimNode = memo(function SimNode({ id, data, selected }: NodeProps<SimNodeT
   else if (cfg.type === 'queue') instances = t(`${cfg.params.partitions} 分区`, `${cfg.params.partitions} partitions`);
   else if (cfg.type === 'external') instances = Number(cfg.params.quotaRps) > 0 ? t(`配额 ${fmtRate(Number(cfg.params.quotaRps))}/s`, `quota ${fmtRate(Number(cfg.params.quotaRps))}/s`) : t('不限配额', 'no quota');
 
-  const stats: { k: string; v: string; tone?: 'crit' | 'warn'; sub?: string }[] = [];
+  const stats: { k: string; v: string; tone?: 'crit' | 'warn'; sub?: string; est?: boolean }[] = [];
   // the mean in small print under the percentile: the gap between the two is the tail
   // (not on the narrow load-balancer cards, whose latency is only their backends' passed through)
   const avgSub = cfg.type !== 'lb' && win && win.mean !== undefined && isFinite(win.mean) ? t(`均 ${fmtLatency(win.mean)}`, `avg ${fmtLatency(win.mean)}`) : undefined;
@@ -124,17 +136,21 @@ const SimNode = memo(function SimNode({ id, data, selected }: NodeProps<SimNodeT
     stats.push({ k: pct, v: win ? fmtLatency(win[pct] ?? win.p99) : '—', tone: win && (win[pct] ?? win.p99) > Number(cfg.params.sloP99) ? 'crit' : undefined, sub: avgSub });
     stats.push({ k: t('可用性', 'Avail.'), v: sysAvail !== null ? fmtAvail(sysAvail) : '—', tone: sysAvail !== null && sysAvail < Number(cfg.params.sloAvail) ? 'crit' : undefined });
   } else if (cfg.type === 'queue') {
-    stats.push({ k: t('写入', 'In'), v: s ? `${fmtRate(s.ok)}/s` : '—' });
+    stats.push({ k: t('写入', 'In'), v: s ? `${fmtRate(s.ok)}/s` : estV !== null ? est(estV) : '—', est: !s && estV !== null });
     stats.push({ k: t('消费', 'Out'), v: s ? `${fmtRate(s.extra.consumed ?? 0)}/s` : '—' });
     stats.push({ k: t('积压', 'Lag'), v: s ? fmtCount(s.extra.lag ?? 0) : '—', tone: health === 'crit' ? 'crit' : health === 'warn' ? 'warn' : undefined });
   } else {
-    stats.push({ k: t('流量', 'Traffic'), v: win ? `${fmtRate(win.arr)}/s` : '—' });
+    stats.push({ k: t('流量', 'Traffic'), v: win ? `${fmtRate(win.arr)}/s` : estV !== null ? est(estV) : '—', est: !win && estV !== null });
     stats.push({ k: pct, v: win ? fmtLatency(win[pct] ?? win.p99) : '—', sub: avgSub });
     stats.push({ k: t('错误', 'Errors'), v: s ? (total > 0 ? fmtPct(errRate, errRate < 0.1 && errRate > 0 ? 1 : 0) : '0%') : '—', tone: errRate > 0.05 ? 'crit' : errRate > 0.005 ? 'warn' : undefined });
   }
 
   let foot = '';
   if (cfg.type === 'client' && isProgram(cfg.params.traffic)) foot = describeProgram(cfg.params.traffic, lang);
+  if (!s && estHit !== undefined) foot = t(`预计命中率 ${fmtPct(estHit)}，未命中才调下游`, `Expected hit ratio ${fmtPct(estHit)}; only misses go downstream`);
+  if (!s && estDrop > 0) foot = cfg.type === 'gateway'
+    ? t(`≈${fmtRate(estDrop)}/s 没有匹配的路由`, `≈${fmtRate(estDrop)}/s match no route`)
+    : t(`≈${fmtRate(estDrop)}/s 没有后端可转发`, `≈${fmtRate(estDrop)}/s have no backend`);
   if (s) {
     if (cfg.type === 'cache' && isFinite(s.extra.hitRatio)) foot = t(`命中率 ${fmtPct(s.extra.hitRatio)}`, `${fmtPct(s.extra.hitRatio)} hit ratio`) + (s.extra.fill !== undefined ? t(`，已装满 ${fmtPct(s.extra.fill)}`, `, ${fmtPct(s.extra.fill)} full`) : '');
     if (cfg.type === 'database') foot = t(`连接 ${s.extra.conns} / ${s.extra.maxConns}`, `${s.extra.conns} / ${s.extra.maxConns} connections`);
@@ -161,7 +177,7 @@ const SimNode = memo(function SimNode({ id, data, selected }: NodeProps<SimNodeT
   const replicas = cfg.type === 'service' ? Math.max(1, pendingInst ? cfgInst : s?.instances ?? cfgInst) : 1;
 
   return (
-    <NodeShape type={cfg.type} replicas={replicas} partitions={Number(cfg.params.partitions ?? 12)} className={`sn sn-h--${health}${selected ? ' is-sel' : ''}${running && health === 'crit' ? ' is-shaking' : ''}`}>
+    <NodeShape type={cfg.type} replicas={replicas} partitions={Number(cfg.params.partitions ?? 12)} className={`sn sn-h--${health}${selected ? ' is-sel' : ''}${running && health === 'crit' ? ' is-shaking' : ''}${dim ? ' is-dim' : ''}`}>
       {hp !== null && (
         <div className={`sn-hp${hp < 0.5 ? ' is-low' : hp < 0.95 ? ' is-mid' : ''}`} aria-hidden="true"><i style={{ width: `${Math.max(2, hp * 100)}%` }} /></div>
       )}
@@ -182,7 +198,7 @@ const SimNode = memo(function SimNode({ id, data, selected }: NodeProps<SimNodeT
       </div>
       <dl className="sn-stats">
         {stats.map((x) => (
-          <div key={x.k} className={x.tone ? `is-${x.tone}` : ''}><dt>{x.k}</dt><dd>{x.v}</dd>{x.sub && <dd className="sn-sub" title={t('最近 5 秒的平均延迟', 'Mean latency over the last 5 s')}>{x.sub}</dd>}</div>
+          <div key={x.k} className={x.tone ? `is-${x.tone}` : ''}><dt>{x.k}</dt><dd className={x.est ? 'sn-est' : undefined} title={x.est ? estTip : undefined}>{x.v}</dd>{x.sub && <dd className="sn-sub" title={t('最近 5 秒的平均延迟', 'Mean latency over the last 5 s')}>{x.sub}</dd>}</div>
         ))}
       </dl>
       {ul && (
@@ -197,7 +213,7 @@ const SimNode = memo(function SimNode({ id, data, selected }: NodeProps<SimNodeT
           {pods.length > MAX_PODS && <span>+{pods.length - MAX_PODS}</span>}
         </div>
       )}
-      {foot && <div className="sn-foot">{foot}</div>}
+      {foot && <div className={`sn-foot${!s && estDrop > 0 ? ' is-warn' : ''}`}>{foot}</div>}
       {cfg.type !== 'database' && cfg.type !== 'external' && <Handle type="source" position={Position.Right} className="sn-handle" />}
     </NodeShape>
   );
@@ -253,6 +269,14 @@ const FlowEdge = memo(function FlowEdge(props: EdgeProps<FlowEdgeT>) {
   const running = useStore((st) => st.running);
   const select = useStore((st) => st.select);
   const calls = s?.calls ?? 0;
+  const flow = useShownFlow();
+  const focus = useFocusSource();
+  const flowOn = useFlow((f) => f.on);
+  const estPeak = useFlow((f) => (f.on ? f.est?.peak ?? 0 : 0));
+  const stepN = useFlow((f) => (f.on ? f.est?.step[id] : undefined));
+  const estRate = flow ? flow.edge[id] ?? 0 : null;
+  const estMode = calls === 0 && estRate !== null;
+  const dim = !!focus && !(estRate !== null && estRate > 0);
   const retryShare = calls > 0 ? s!.retries / calls : 0;
   const failShare = calls > 0 ? s!.fails / calls : 0;
   const cbOpen = s?.cb === 1;
@@ -260,7 +284,7 @@ const FlowEdge = memo(function FlowEdge(props: EdgeProps<FlowEdgeT>) {
   let state = calls > 0 ? 'ok' : 'idle';
   if (failShare > 0.005 || retryShare > 0.03) state = 'warn';
   if (failShare > 0.05 || cbOpen) state = 'crit';
-  const width = flowWidth(rate, peak);
+  const width = estMode ? flowWidth(estRate!, estPeak) : flowWidth(rate, peak);
   const arrow = arrowFor(width);
   const [path, lx, ly] = getBezierPath({ sourceX, sourceY, targetX: targetX - arrow.inset, targetY, sourcePosition, targetPosition });
   const dur = 1.2;
@@ -270,21 +294,24 @@ const FlowEdge = memo(function FlowEdge(props: EdgeProps<FlowEdgeT>) {
 
   return (
     <>
-      <BaseEdge id={id} path={path} markerEnd={`url(#${arrow.id})`} className={`fe fe--${state}${selected ? ' is-sel' : ''}${async ? ' fe--async' : ''}`} style={{ strokeWidth: width }} interactionWidth={20} />
+      <BaseEdge id={id} path={path} markerEnd={`url(#${arrow.id})`} className={`fe fe--${state}${selected ? ' is-sel' : ''}${async ? ' fe--async' : ''}${estMode ? ' fe--est' : ''}${dim ? ' fe--dim' : ''}`} style={{ strokeWidth: width }} interactionWidth={20} />
       {calls > 0 && (
         <path d={path} className={`fe-flow fe-flow--${state}${running ? '' : ' is-paused'}`} style={{ strokeWidth: Math.max(1.2, width - 0.6), animationDuration: `${dur}s` }} />
       )}
       {calls > 0 && <Particles path={path} calls={calls} failShare={failShare} retryShare={retryShare} running={running} />}
       <EdgeLabelRenderer>
         <div
-          className={`fe-label fe-label--${state}${selected ? ' is-sel' : ''}`}
+          className={`fe-label fe-label--${state}${selected ? ' is-sel' : ''}${dim ? ' is-dim' : ''}`}
           data-edge={id}
           style={{ transform: `translate(-50%, -50%) translate(${lx}px, ${ly}px)` }}
           onClick={(e) => { e.stopPropagation(); select({ kind: 'edge', id }); }}
         >
+          {stepN !== undefined && <span className="fe-chip fe-chip--step" title={t(`调用顺序：第 ${stepN} 步。同一个号的调用并行发出，号小的先调`, `Call order: step ${stepN}. Calls with the same number go out in parallel; lower numbers go first`)}>{circled(stepN)}</span>}
+          {flowOn && data!.fromType === 'cache' && <span className="fe-chip" title={t('缓存未命中时才调用这条线', 'The cache makes this call only on a miss')}>{t('未命中时', 'on miss')}</span>}
           {match && <span className="fe-chip fe-chip--path">{match}</span>}
           {data!.share !== undefined && <span className="fe-chip fe-chip--share" title={t('分流比例', 'Traffic share')}>{Math.round(data!.share * 100)}%</span>}
           {calls > 0 && <span className="fe-rate">{fmtRate(calls)}/s</span>}
+          {estMode && !dim && <span className="fe-rate fe-rate--est" title={t('设计预估，不含重试', 'Design estimate, without retries')}>≈{fmtRate(estRate!)}/s</span>}
           {retryShare > 0.01 && <span className="fe-chip fe-chip--warn">{t('重试', 'retry')} {fmtPct(retryShare)}</span>}
           {calls > 0 && (s?.degraded ?? 0) / calls > 0.005 && <span className="fe-chip fe-chip--warn">{t('降级', 'degraded')} {fmtPct((s?.degraded ?? 0) / calls)}</span>}
           {cbOpen && <span className="fe-chip fe-chip--crit">{t('熔断', 'open')}</span>}
@@ -353,6 +380,9 @@ export function Canvas() {
   const lockedKey = [...lockedSet].join('|');
 
   const [nodes, setNodes, onNodesChange] = useNodesState<SimNodeT>([]);
+  useFlowEstimate();
+  const flowOn = useFlow((f) => f.on);
+  const setFlowOn = useFlow((f) => f.setOn);
 
   // Selection: the store keeps one "current" component (the inspector shows it), while the canvas can
   // hold several selected cards (Ctrl/⌘/Shift-click, Shift-drag) so a group can be copied or moved.
@@ -544,7 +574,13 @@ export function Canvas() {
         defaultEdgeOptions={{ type: 'flow' }}
       >
         <Background variant={BackgroundVariant.Dots} gap={22} size={1.3} color={theme === 'dark' ? '#2b333c' : '#c3ccd5'} />
-        <Controls showInteractive={false} position="bottom-left" />
+        <Controls showInteractive={false} position="bottom-left">
+          <ControlButton className={`flow-toggle${flowOn ? ' is-on' : ''}`} onClick={() => setFlowOn(!flowOn)} aria-pressed={flowOn}
+            title={flowOn ? t('隐藏预估流量和调用顺序', 'Hide estimated traffic and call order') : t('显示预估流量和调用顺序（选中流量源可只看它的路径）', 'Show estimated traffic and call order (select a traffic source to see just its path)')}
+            aria-label={t('预估流量', 'Estimated traffic')}>
+            <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M1.5 4h7M1.5 10h4.5M8.5 4l-2-2M8.5 4l-2 2M6 10l-2-2M6 10l-2 2M11 2.5v9" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          </ControlButton>
+        </Controls>
       </ReactFlow>
       {topology.nodes.length <= 1 && (
         <div className="canvas-empty">

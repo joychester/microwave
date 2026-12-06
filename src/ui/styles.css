@@ -988,6 +988,28 @@ fieldset.pf:disabled * { cursor: not-allowed; }
 }
 
 .fe-chip--share { color: var(--select); border-color: color-mix(in srgb, var(--select) 45%, var(--line)); font-weight: 700; }
+/* design-time flow preview: estimates before a run, call order, one traffic source's path */
+.sn-stats dd.sn-est { color: var(--ink-3); font-weight: 500; cursor: help; }
+.sn-foot.is-warn { color: var(--warn-ink, var(--warn)); }
+.fe-rate--est { color: var(--ink-3); font-weight: 500; border-style: dashed; cursor: help; }
+.fe-chip--step { color: var(--select); border-color: color-mix(in srgb, var(--select) 45%, var(--line)); font-weight: 700; padding: 2px 6px; cursor: help; }
+.react-flow__node:has(.sn.is-dim) { opacity: 0.28; transition: opacity 0.2s; }
+.react-flow__edge:has(.fe--dim) { opacity: 0.18; transition: opacity 0.2s; }
+.fe-label.is-dim { opacity: 0.25; }
+.react-flow__controls-button.flow-toggle svg { fill: none; stroke: currentColor; max-width: 14px; max-height: 14px; }
+.react-flow__controls-button.flow-toggle.is-on { color: var(--select); background: color-mix(in srgb, var(--select) 12%, var(--raised)); }
+.chain { display: grid; gap: 8px; font-size: 12.5px; }
+.chain-note { margin: 0; font-size: 12px; color: var(--ink-3); line-height: 1.45; }
+.chain-list { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 1px solid var(--line-2); display: grid; gap: 4px; }
+.chain > .chain-list { padding-left: 0; border-left: 0; }
+.chain-list .chain-list { margin-top: 4px; margin-left: 6px; }
+.chain-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.chain-step { color: var(--select); font-weight: 700; }
+.chain-cond { border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; font-size: 11.5px; color: var(--ink-2); white-space: nowrap; }
+.chain-node { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; padding: 1px 2px; font: inherit; font-weight: 600; color: var(--ink); cursor: pointer; border-radius: 4px; }
+.chain-node:hover { background: var(--paper); color: var(--select); }
+.chain-rate { margin-left: auto; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.chain-warn { margin: 2px 0 0; font-size: 12px; color: var(--warn-ink, var(--warn)); }
 .derived { margin: 0; padding: 10px 16px 12px; border-bottom: 1px solid var(--line-2); background: color-mix(in srgb, var(--select) 6%, var(--paper)); }
 .derived-h { font-size: 11.5px; font-weight: 650; color: var(--select); margin-bottom: 6px; }
 .derived dl { margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }

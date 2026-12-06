@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import SimWorker from '../engine/worker?worker&inline';
 import { createHost, type ToWorker } from '../engine/host';
 import { referenceTopology, translateTopology } from '../engine/presets';
-import { NODE_SPECS } from '../engine/specs';
+import { NODE_SPECS, defaultParams } from '../engine/specs';
 import { mixProblems, mixToPercent, parseMix } from '../engine/pathmix';
 import type { EdgeCfg, FailureSpec, Lang, NodeCfg, Params, SimEvent, Snapshot, Topology } from '../engine/types';
 
@@ -48,13 +48,20 @@ const PREFS = loadPrefs();
 const CAPPED = ['instances', 'asMin', 'asMax'];
 
 /**
- * Brings an older topology up to date: path mixes given as relative weights ("/:1") become
- * percentages, and instance counts above their component's limit are clamped to it.
+ * Brings an older topology up to date: missing parameters get their defaults, path mixes given as
+ * relative weights ("/:1") become percentages, and instance counts above their component's limit are
+ * clamped to it.
  */
 function upgradeTopology(t: Topology): Topology {
   let changed = false;
   const nodes = t.nodes.map((n) => {
-    let params = n.params;
+    let params = n.params ?? {};
+    // a hand-written or older file may leave parameters out: fill them with the defaults
+    const spec = NODE_SPECS[n.type];
+    if (spec) {
+      const missing = spec.params.filter((x) => params[x.key] === undefined && x.default !== undefined);
+      if (missing.length) params = { ...defaultParams(missing), ...params };
+    }
     if (n.type === 'client' && typeof params.mix === 'string') {
       const mix = mixToPercent(params.mix);
       if (mix !== params.mix) params = { ...params, mix };
