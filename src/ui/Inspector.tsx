@@ -3,6 +3,7 @@ import { EDGE_SPECS, GROUP_LABELS, NODE_SPECS, withDefaults, type FailureKindSpe
 import { CAUSE_LABELS } from '../engine/sim';
 import type { EdgeCfg, NodeCfg, Params } from '../engine/types';
 import { useStore } from './store';
+import { duplicateNodes } from './duplicate';
 import { Glyph } from './Glyph';
 import { ParamField, NumberInput } from './ParamField';
 import { FaultCurve, FaultPreview, warmsUp } from './FaultPreview';
@@ -50,6 +51,10 @@ function Section({ id, title, children, defaultOpen = true, aside }: { id?: stri
 
 const TrashIcon = () => (
   <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
+);
+
+const CopyIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.4" /><path d="M10.5 3.5v-.5a1 1 0 0 0-1-1H3.5a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
 );
 
 export function Inspector() {
@@ -110,6 +115,7 @@ function NodeInspector({ node }: { node: NodeCfg }) {
           <input className="ins-name" aria-label={t('名称', 'Name')} value={node.name} disabled={nodeLocked} onChange={(e) => updateNode(node.id, { name: e.target.value })} />
           <p className="ins-sub">{spec.blurb[lang]}</p>
         </div>
+        <button type="button" className="icon-btn" title={t('复制组件（⌘D）', 'Duplicate component (⌘D)')} aria-label={t('复制组件', 'Duplicate component')} onClick={() => duplicateNodes([node.id])}><CopyIcon /></button>
         {!nodeLocked && <button type="button" className="icon-btn" title={t('删除组件', 'Delete component')} aria-label={t('删除组件', 'Delete component')} onClick={() => removeNodes([node.id])}><TrashIcon /></button>}
       </header>
       {nodeLocked && <p className="lock-note">{t('本关不能修改这个组件。', 'This component is locked in this level.')}</p>}

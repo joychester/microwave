@@ -135,7 +135,9 @@ interface State {
   updateEdgeParams: (id: string, params: Params) => void;
   addNode: (n: NodeCfg) => void;
   addEdge: (e: EdgeCfg) => void;
-  removeNodes: (ids: string[]) => void;
+  removeNodes: (ids: string[], opts?: { quiet?: boolean }) => void;
+  /** Add several components and connections at once (a pasted copy); selects the first component. */
+  addComponents: (nodes: NodeCfg[], edges: EdgeCfg[]) => void;
   removeEdges: (ids: string[]) => void;
   select: (s: Selection) => void;
   run: () => void;
@@ -274,7 +276,13 @@ export const useStore = create<State>((set, get) => ({
     set({ topology: nt, selection: { kind: 'edge', id: e.id } });
     scheduleSync(nt);
   },
-  removeNodes: (ids) => {
+  addComponents: (nodes, edges) => {
+    const t = get().topology;
+    const nt = { ...t, nodes: [...t.nodes, ...nodes], edges: [...t.edges, ...edges] };
+    set({ topology: nt, selection: nodes[0] ? { kind: 'node', id: nodes[0].id } : get().selection });
+    scheduleSync(nt);
+  },
+  removeNodes: (ids, opts) => {
     const t = get().topology;
     const s = new Set(ids);
     const gone = t.nodes.filter((n) => s.has(n.id));
@@ -284,6 +292,7 @@ export const useStore = create<State>((set, get) => ({
     const sel = get().selection;
     set({ topology: nt, selection: sel && s.has(sel.id) ? null : sel });
     scheduleSync(nt);
+    if (opts?.quiet) return;
     // Undo puts the components and their connections back where they were, as long as the canvas
     // hasn't been replaced in the meantime.
     const zh = get().lang === 'zh';

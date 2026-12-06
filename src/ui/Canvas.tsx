@@ -8,6 +8,7 @@ import '@xyflow/react/dist/style.css';
 import { NODE_SPECS } from '../engine/specs';
 import { newEdge, newNode } from '../engine/presets';
 import type { EdgeCfg, Lang, NodeCfg, NodeType } from '../engine/types';
+import { copyNodes, duplicateNodes, pasteNodes } from './duplicate';
 import { useStore } from './store';
 import { Glyph } from './Glyph';
 import { NodeShape } from './NodeShape';
@@ -349,9 +350,27 @@ export function Canvas() {
 
   const [nodes, setNodes, onNodesChange] = useNodesState<SimNodeT>([]);
 
+  // Selection: the store keeps one "current" component (the inspector shows it), while the canvas can
+  // hold several selected cards (⌘/Ctrl/Shift-click, Shift-drag) so a group can be copied or moved.
+  // A plain click selects just that card; a modifier click keeps the others; edits and moves keep the
+  // selection as it is; a pasted group comes in selected as a whole.
+  const lastSel = useRef(selection);
+  const multiClick = useRef(false);
   useEffect(() => {
-    setNodes((prev) => topology.nodes.map((cfg) => {
+    const selChanged = lastSel.current !== selection;
+    lastSel.current = selection;
+    const multi = multiClick.current;
+    multiClick.current = false;
+    setNodes((prev) => {
+      const had = new Set(prev.map((n) => n.id));
+      const added = prev.length ? topology.nodes.filter((n) => !had.has(n.id)).map((n) => n.id) : [];
+      const group = added.length > 1 ? new Set(added) : null;
+      return topology.nodes.map((cfg) => {
       const p = prev.find((n) => n.id === cfg.id);
+      const isSel = selection?.kind === 'node' && selection.id === cfg.id;
+      const selected = group ? group.has(cfg.id)
+        : selChanged ? (multi ? (p?.selected ?? false) || (isSel && !p) : isSel)
+        : (p ? p.selected ?? false : isSel);
       return {
         ...(p ?? {}),
         id: cfg.id,
@@ -359,11 +378,37 @@ export function Canvas() {
         position: p && p.dragging ? p.position : { x: cfg.x, y: cfg.y },
         data: { cfg },
         deletable: !lockedSet.has(cfg.id),
-        selected: selection?.kind === 'node' && selection.id === cfg.id,
+        selected,
       };
-    }));
+      });
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [topology.nodes, selection, setNodes, lockedKey]);
+
+  // ⌘D / Ctrl+D duplicates the selected components; ⌘C copies them and ⌘V pastes. Several can be
+  // selected with Shift-drag or ⌘/Ctrl-click; the connections among them are copied too.
+  const nodesRef = useRef(nodes);
+  nodesRef.current = nodes;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+      const k = e.key.toLowerCase();
+      if (k !== 'd' && k !== 'c' && k !== 'v') return;
+      const el = document.activeElement as HTMLElement | null;
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
+      if (k === 'c' && (window.getSelection()?.toString() ?? '') !== '') return; // copying text on the page
+      if (document.querySelector('.modal-scrim')) return;
+      if (k === 'v') { if (pasteNodes()) e.preventDefault(); return; }
+      const sel = nodesRef.current.filter((n) => n.selected).map((n) => n.id);
+      const s = useStore.getState().selection;
+      const ids = sel.length ? sel : s?.kind === 'node' ? [s.id] : [];
+      if (!ids.length) return;
+      e.preventDefault(); // ⌘D would otherwise bookmark the page
+      if (k === 'd') duplicateNodes(ids); else copyNodes(ids);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   // refit when a different topology is loaded
   const loadSeq = useStore((s) => s.loadSeq);
@@ -474,7 +519,7 @@ export function Canvas() {
         colorMode={theme}
         onNodesChange={onNodesChange}
         onConnect={onConnect}
-        onNodeClick={(_, n) => select({ kind: 'node', id: n.id })}
+        onNodeClick={(e, n) => { multiClick.current = e.metaKey || e.ctrlKey || e.shiftKey; select({ kind: 'node', id: n.id }); }}
         onEdgeClick={(_, e) => select({ kind: 'edge', id: e.id })}
         onPaneClick={() => select(null)}
         onNodeDragStop={(_, _n, moved) => moved.forEach((m) => updateNode(m.id, { x: Math.round(m.position.x), y: Math.round(m.position.y) }))}
