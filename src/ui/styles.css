@@ -183,8 +183,8 @@ p { margin: 0; }
 .clock-t { font-size: 17px; font-weight: 600; font-stretch: 78%; letter-spacing: 0.02em; }
 .clock-lag { font-size: 11px; color: var(--warn-ink); }
 
-.kpis { display: flex; gap: 0; margin: 0 0 0 auto; min-width: 0; }
-.kpi { padding: 0 14px; border-left: 1px solid var(--line-2); min-width: 0; }
+.kpis { display: flex; gap: 0; margin: 0 0 0 auto; min-width: 0; flex: 0 1 auto; overflow: hidden; }
+.kpi { padding: 0 14px; border-left: 1px solid var(--line-2); flex: none; }
 .kpi:first-child { border-left: 0; }
 .kpi dt { font-size: 11px; color: var(--ink-3); line-height: 1.2; white-space: nowrap; }
 .kpi dd { margin: 0; font-size: 22px; font-weight: 600; font-stretch: 72%; line-height: 1.15; letter-spacing: 0.005em; white-space: nowrap; }
@@ -242,8 +242,11 @@ p { margin: 0; }
 .canvas { position: absolute; inset: 0; background: var(--canvas); }
 .canvas .react-flow { --xy-background-color: var(--canvas); }
 .canvas-empty {
-  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) translateY(120px);
+  /* near the bottom of the canvas, clear of a lone component that fit-view centres and enlarges; the
+     backing keeps it readable if a card still reaches down this far */
+  position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); max-width: min(680px, calc(100% - 48px));
   text-align: center; color: var(--ink-2); pointer-events: none; display: grid; gap: 4px;
+  padding: 10px 16px; border-radius: var(--r-md); background: color-mix(in srgb, var(--paper) 88%, transparent);
 }
 .react-flow__controls { box-shadow: none; border: 1px solid var(--line); border-radius: var(--r-sm); overflow: hidden; }
 .react-flow__controls-button { background: var(--raised); border-bottom: 1px solid var(--line-2); width: 28px; height: 28px; color: var(--ink); fill: var(--ink); }
@@ -611,7 +614,6 @@ kbd { font: inherit; font-size: 11px; padding: 1px 6px; border: 1px solid var(--
 }
 @media (max-width: 1100px) {
   .app { grid-template-columns: 84px minmax(0, 1fr) 312px; }
-  .kpis > :nth-child(n + 5) { display: none; } /* child 1 is the "last 5 s" label */
 }
 @media (max-width: 860px) {
   .app {
@@ -622,7 +624,6 @@ kbd { font: inherit; font-size: 11px; padding: 1px 6px; border: 1px solid var(--
   }
   .top { flex-wrap: wrap; padding: 10px 12px; height: auto; gap: 8px; }
   .kpis { width: 100%; margin: 0; overflow-x: auto; }
-  .kpi:nth-child(n) { display: block; }
   .palette { border-right: 0; border-bottom: 1px solid var(--line); padding: 8px; }
   .palette ul { grid-auto-flow: column; overflow-x: auto; }
   .palette-h, .palette-tip { display: none; }
@@ -963,13 +964,21 @@ fieldset.pf:disabled * { cursor: not-allowed; }
   .menu-btn { max-width: 190px; }
   .btn--challenge svg { display: none; }
 }
-/* seven KPIs after the "last 5 s" label (child 1): drop burn rate and retry amplification first, then succeeded */
-@media (max-width: 1680px) {
-  .kpi:nth-child(6), .kpi:nth-child(8) { display: none; }
-}
+/* how many KPIs fit is worked out in TopBar from the room actually left (see Kpis) */
 @media (max-width: 1480px) {
-  .kpi:nth-child(5), .kpi:nth-child(6), .kpi:nth-child(8) { display: none; }
   .menu-k { display: none; }
+}
+/* narrower windows: give the live metrics room by compacting the controls on the left */
+@media (max-width: 1440px) {
+  .brand-name { display: none; }              /* the logo stays */
+  .menu-btn { max-width: 150px; }
+  .seg--speed button { padding: 3px 6px; }
+  .clock-t small { display: none; }           /* run length is in the clock menu */
+  .top { gap: 8px; }
+}
+@media (max-width: 1280px) {
+  .menu-btn { max-width: 120px; }
+  .btn--challenge span, .btn--learn-label { display: none; }
 }
 
 .fe-chip--share { color: var(--select); border-color: color-mix(in srgb, var(--select) 45%, var(--line)); font-weight: 700; }
@@ -1067,7 +1076,7 @@ fieldset.pf:disabled * { cursor: not-allowed; }
 .lg-note { margin: 8px 0 4px; color: var(--ink-3); font-size: 12px; }
 .lg-window { margin: 8px 0 0; padding-top: 6px; border-top: 1px dashed var(--line-2); color: var(--ink-3); font-size: 12px; line-height: 1.5; }
 .lg-window .link { font-size: 12px; }
-.kpis-win { align-self: center; padding: 0 10px 0 0; color: var(--ink-3); font-size: 11px; line-height: 1.25; white-space: nowrap; text-align: right; }
+.kpis-win { flex: none; align-self: center; padding: 0 10px 0 0; color: var(--ink-3); font-size: 11px; line-height: 1.25; white-space: nowrap; text-align: right; }
 .live-win { margin: 0 0 4px; color: var(--ink-3); font-size: 11px; }
 .lg-back { color: var(--ink-3); font-weight: 500; }
 .lg-title { font-size: 15px; font-weight: 700; margin: 0 0 6px; }

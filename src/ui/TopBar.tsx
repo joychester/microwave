@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import * as yaml from 'js-yaml';
 import { SCENARIOS, TOPOLOGY_PRESETS } from '../engine/presets';
 import type { Topology } from '../engine/types';
@@ -164,18 +164,42 @@ function Kpis() {
   const burn = w ? (1 - w.avail) / Math.max(1e-9, 1 - sloA) : 0;
   const cost = useGame((g) => g.costNow);
   const items = [
-    { k: t('可用性', 'Availability'), v: w ? fmtAvail(w.avail) : '—', note: `SLO ${fmtAvail(sloA)}`, tone: !w ? '' : w.avail < sloA ? 'crit' : '' },
-    { k: t(`${pct} 延迟`, `${pct} latency`), v: w ? fmtLatency(w[pct]) : '—', note: t(`SLO ${fmtLatency(sloL)}。显示哪个分位数（p95 或 p99）跟着拓扑的 SLO 设置走，在用户流量的 SLO 里改`, `SLO ${fmtLatency(sloL)}. Which percentile is shown (p95 or p99) follows the topology's SLO, set on the traffic source`), tone: !w ? '' : w[pct] > sloL ? 'crit' : w[pct] > sloL * 0.8 ? 'warn' : '' },
-    { k: t('平均延迟', 'Avg latency'), v: w ? fmtLatency(w.avg) : '—', note: t('最近 5 秒所有请求的平均延迟', 'Mean latency of all requests over the last 5 s'), tone: '' },
-    { k: t('成功', 'Succeeded'), v: w ? `${fmtRate(w.okRps)}/s` : '—', note: w ? t(`发出 ${fmtRate(w.offered)}/s`, `${fmtRate(w.offered)}/s sent`) : '', tone: '' },
-    { k: t('预算燃烧', 'Burn rate'), v: w ? (burn < 0.05 ? '0×' : `${burn >= 100 ? burn.toFixed(0) : burn.toFixed(1)}×`) : '—', note: t('错误预算消耗速度', 'How fast the error budget is being spent'), tone: !w ? '' : burn >= 10 ? 'crit' : burn >= 1 ? 'warn' : '' },
-    { k: t('成本', 'Cost'), v: `${fmtCost(cost)}/h`, note: t('当前配置每小时的运行成本。按粗略单价估算，只用于比较方案，不代表真实账单', 'Running cost of the current setup per hour. Estimated from rough unit prices for comparing designs, not a real bill'), tone: '' },
-    { k: t('重试放大', 'Retry amp.'), v: w ? `${w.amplification.toFixed(2)}×` : '—', note: t('调用尝试 ÷ 首次调用', 'All attempts ÷ first attempts'), tone: !w ? '' : w.amplification >= 1.3 ? 'crit' : w.amplification >= 1.08 ? 'warn' : '' },
+    // p: priority, 1 = kept longest. When the bar runs out of room the highest numbers go first.
+    { p: 1, k: t('可用性', 'Availability'), v: w ? fmtAvail(w.avail) : '—', note: `SLO ${fmtAvail(sloA)}`, tone: !w ? '' : w.avail < sloA ? 'crit' : '' },
+    { p: 1, k: t(`${pct} 延迟`, `${pct} latency`), v: w ? fmtLatency(w[pct]) : '—', note: t(`SLO ${fmtLatency(sloL)}。显示哪个分位数（p95 或 p99）跟着拓扑的 SLO 设置走，在用户流量的 SLO 里改`, `SLO ${fmtLatency(sloL)}. Which percentile is shown (p95 or p99) follows the topology's SLO, set on the traffic source`), tone: !w ? '' : w[pct] > sloL ? 'crit' : w[pct] > sloL * 0.8 ? 'warn' : '' },
+    { p: 3, k: t('平均延迟', 'Avg latency'), v: w ? fmtLatency(w.avg) : '—', note: t('最近 5 秒所有请求的平均延迟', 'Mean latency of all requests over the last 5 s'), tone: '' },
+    { p: 4, k: t('成功', 'Succeeded'), v: w ? `${fmtRate(w.okRps)}/s` : '—', note: w ? t(`发出 ${fmtRate(w.offered)}/s`, `${fmtRate(w.offered)}/s sent`) : '', tone: '' },
+    { p: 5, k: t('预算燃烧', 'Burn rate'), v: w ? (burn < 0.05 ? '0×' : `${burn >= 100 ? burn.toFixed(0) : burn.toFixed(1)}×`) : '—', note: t('错误预算消耗速度', 'How fast the error budget is being spent'), tone: !w ? '' : burn >= 10 ? 'crit' : burn >= 1 ? 'warn' : '' },
+    { p: 2, k: t('成本', 'Cost'), v: `${fmtCost(cost)}/h`, note: t('当前配置每小时的运行成本。按粗略单价估算，只用于比较方案，不代表真实账单', 'Running cost of the current setup per hour. Estimated from rough unit prices for comparing designs, not a real bill'), tone: '' },
+    { p: 6, k: t('重试放大', 'Retry amp.'), v: w ? `${w.amplification.toFixed(2)}×` : '—', note: t('调用尝试 ÷ 首次调用', 'All attempts ÷ first attempts'), tone: !w ? '' : w.amplification >= 1.3 ? 'crit' : w.amplification >= 1.08 ? 'warn' : '' },
   ];
+  // Show as many as fit in the room the rest of the bar leaves: drop the lowest-priority ones (and the
+  // "last 5 s" label before them) until nothing is cut off. Start over from all of them whenever the
+  // bar changes width or the language changes, since labels differ in length.
+  const ref = useRef<HTMLDListElement>(null);
+  const [drop, setDrop] = useState(0);
+  const order = [...items].sort((a, b) => b.p - a.p).map((i) => i.k); // first to go first
+  const maxDrop = items.length - 2 + 1; // the label plus everything except availability and latency
+  const dropped = new Set(order.slice(0, Math.max(0, drop - 1)));
+  const showWin = drop === 0;
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && el.scrollWidth > el.clientWidth + 1 && drop < maxDrop) setDrop(drop + 1);
+  });
+  const lang = useLang();
+  useLayoutEffect(() => {
+    const el = ref.current?.parentElement;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    let w = el.clientWidth;
+    const ro = new ResizeObserver(() => { if (el.clientWidth !== w) { w = el.clientWidth; setDrop(0); } });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  useLayoutEffect(() => setDrop(0), [lang]);
   return (
-    <dl className="kpis" aria-label={t('系统指标（最近 5 秒）', 'System metrics (last 5 s)')}>
-      <div className="kpis-win" title={t('顶栏、节点卡片和检查器里的实时数字都是最近 5 秒的统计', 'Live numbers in the top bar, node cards and inspector all cover the last 5 seconds')}>{t('最近', 'Last')}<br />{t('5 秒', '5 s')}</div>
-      {items.map((i) => (
+    <dl className="kpis" ref={ref} aria-label={t('系统指标（最近 5 秒）', 'System metrics (last 5 s)')}>
+      {showWin && <div className="kpis-win" title={t('顶栏、节点卡片和检查器里的实时数字都是最近 5 秒的统计', 'Live numbers in the top bar, node cards and inspector all cover the last 5 seconds')}>{t('最近', 'Last')}<br />{t('5 秒', '5 s')}</div>}
+      {items.filter((i) => !dropped.has(i.k)).map((i) => (
         <div key={i.k} className={`kpi${i.tone ? ` kpi--${i.tone}` : ''}`} title={i.note}>
           <dt>{i.k}</dt>
           <dd>{i.v}</dd>
