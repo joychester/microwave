@@ -24,8 +24,9 @@ type SimNodeT = Node<{ cfg: NodeCfg }, 'sim'>;
 type FlowEdgeT = Edge<{ cfg: EdgeCfg; fromType: NodeType; share?: number }, 'flow'>;
 
 // ---------------------------------------------------------------- node
-/** The modifier key as people know it on this computer: ⌘ on a Mac, Ctrl+ elsewhere. */
-const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(`${navigator.platform} ${navigator.userAgent}`) ? '⌘' : 'Ctrl+';
+/** The shortcuts are shown with Ctrl on every system: on a Mac, ⌘D is taken by the browser (bookmark),
+ *  while Ctrl+D always reaches the page. (⌘ is still accepted where the browser lets it through.) */
+const MOD = 'Ctrl+';
 
 const SimNode = memo(function SimNode({ id, data, selected }: NodeProps<SimNodeT>) {
   const t = useT();
@@ -354,7 +355,7 @@ export function Canvas() {
   const [nodes, setNodes, onNodesChange] = useNodesState<SimNodeT>([]);
 
   // Selection: the store keeps one "current" component (the inspector shows it), while the canvas can
-  // hold several selected cards (⌘/Ctrl/Shift-click, Shift-drag) so a group can be copied or moved.
+  // hold several selected cards (Ctrl/⌘/Shift-click, Shift-drag) so a group can be copied or moved.
   // A plain click selects just that card; a modifier click keeps the others; edits and moves keep the
   // selection as it is; a pasted group comes in selected as a whole.
   const lastSel = useRef(selection);
@@ -388,8 +389,8 @@ export function Canvas() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [topology.nodes, selection, setNodes, lockedKey]);
 
-  // ⌘D / Ctrl+D duplicates the selected components; ⌘C copies them and ⌘V pastes. Several can be
-  // selected with Shift-drag or ⌘/Ctrl-click; the connections among them are copied too.
+  // Ctrl+D duplicates the selected components; Ctrl+C copies them and Ctrl+V pastes (⌘ works too where
+  // the browser passes it on). Several can be selected with Shift-drag or Ctrl/⌘-click; the connections among them are copied too.
   const nodesRef = useRef(nodes);
   nodesRef.current = nodes;
   useEffect(() => {
@@ -406,7 +407,7 @@ export function Canvas() {
       const s = useStore.getState().selection;
       const ids = sel.length ? sel : s?.kind === 'node' ? [s.id] : [];
       if (!ids.length) return;
-      e.preventDefault(); // ⌘D would otherwise bookmark the page
+      e.preventDefault(); // Ctrl+D / ⌘D would otherwise bookmark the page
       if (k === 'd') duplicateNodes(ids); else copyNodes(ids);
     };
     window.addEventListener('keydown', onKey);

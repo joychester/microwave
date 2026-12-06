@@ -1,4 +1,4 @@
-// Copying components on the canvas: ⌘D / Ctrl+D duplicates the selection, ⌘C then ⌘V copies and pastes
+// Copying components on the canvas: Ctrl+D duplicates the selection, Ctrl+C then Ctrl+V copies and pastes
 // it, and the inspector has a Duplicate button. Every parameter is copied; connections are copied only
 // between components that are copied together, so a copied gateway + service pair keeps its call (with
 // its timeout, retries and route prefix) but nothing gets wired into the existing call chain by surprise.
@@ -107,7 +107,7 @@ export function copyNodes(ids: string[]): boolean {
   const st = useStore.getState();
   const zh = st.lang === 'zh';
   const n = snap.nodes.length;
-  st.showToast(zh ? (n === 1 ? `已复制“${snap.nodes[0].name}”，按 ⌘V 粘贴` : `已复制 ${n} 个组件，按 ⌘V 粘贴`) : (n === 1 ? `Copied “${snap.nodes[0].name}”; press ⌘V to paste` : `Copied ${n} components; press ⌘V to paste`));
+  st.showToast(zh ? (n === 1 ? `已复制“${snap.nodes[0].name}”，按 Ctrl+V 粘贴` : `已复制 ${n} 个组件，按 Ctrl+V 粘贴`) : (n === 1 ? `Copied “${snap.nodes[0].name}”; press Ctrl+V to paste` : `Copied ${n} components; press Ctrl+V to paste`));
   return true;
 }
 
