@@ -24,6 +24,9 @@ type SimNodeT = Node<{ cfg: NodeCfg }, 'sim'>;
 type FlowEdgeT = Edge<{ cfg: EdgeCfg; fromType: NodeType; share?: number }, 'flow'>;
 
 // ---------------------------------------------------------------- node
+/** The modifier key as people know it on this computer: ⌘ on a Mac, Ctrl+ elsewhere. */
+const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(`${navigator.platform} ${navigator.userAgent}`) ? '⌘' : 'Ctrl+';
+
 const SimNode = memo(function SimNode({ id, data, selected }: NodeProps<SimNodeT>) {
   const t = useT();
   const lang = useLang();
@@ -546,6 +549,7 @@ export function Canvas() {
         <div className="canvas-empty">
           <p>{t('从左侧把组件拖到画布上。', 'Drag components from the left onto the canvas.')}</p>
           <p>{t('从节点右侧的圆点拖到另一个节点，就建立了一次调用。', 'Drag from a node’s right-hand dot to another node to add a call.')}</p>
+          <p>{t(`选中组件后按 ${MOD}D 复制一份，或者 ${MOD}C 复制、${MOD}V 粘贴；按住 Shift 拖框可以一次选中多个。`, `Select a component and press ${MOD}D to duplicate it, or ${MOD}C to copy and ${MOD}V to paste; Shift-drag to select several at once.`)}</p>
         </div>
       )}
     </div>

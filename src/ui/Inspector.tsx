@@ -53,6 +53,9 @@ const TrashIcon = () => (
   <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
 );
 
+/** The modifier key as people know it on this computer: ⌘ on a Mac, Ctrl+ elsewhere. */
+const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(`${navigator.platform} ${navigator.userAgent}`) ? '⌘' : 'Ctrl+';
+
 const CopyIcon = () => (
   <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.4" /><path d="M10.5 3.5v-.5a1 1 0 0 0-1-1H3.5a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
 );
@@ -435,6 +438,8 @@ function SandboxOverview() {
       <dl className="keys">
         <div><dt><kbd>{t('空格', 'Space')}</kbd></dt><dd>{t('运行 / 暂停', 'Run / pause')}</dd></div>
         <div><dt><kbd>Delete</kbd></dt><dd>{t('删除选中的组件或连线', 'Delete the selected component or edge')}</dd></div>
+        <div><dt><kbd>{MOD}D</kbd></dt><dd>{t('复制选中的组件', 'Duplicate the selected components')}</dd></div>
+        <div><dt><kbd>{MOD}C</kbd> <kbd>{MOD}V</kbd></dt><dd>{t('复制、粘贴组件；多选时连同它们之间的连线', 'Copy and paste components, with the connections between them')}</dd></div>
         <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>{t('在数字框中微调，按住 Shift 调 10 倍', 'Nudge a number; hold Shift for 10×')}</dd></div>
       </dl>
     </div>
