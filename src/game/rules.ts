@@ -1,6 +1,6 @@
 // Scoring rules, shared by the browser game and the headless balance tests.
 import type { Snapshot } from '../engine/types';
-import { expectedRequests, type Level } from './levels';
+import { expectedRequests, sloPct, type Level } from './levels';
 
 export interface RunState {
   seconds: number;
@@ -8,7 +8,7 @@ export interface RunState {
   failures: number;
   allowed: number; // error budget in failed requests
   hp: number; // 0..1 remaining error budget
-  slowSeconds: number; // seconds whose p99 broke the latency SLO
+  slowSeconds: number; // seconds whose latency (at the level's SLO percentile) broke the SLO
   costSum: number; // Σ $/h per second, for the average
   lastLag: number;
   dropped: number; // messages the queue threw away (lossGoal)
@@ -21,7 +21,7 @@ export interface RunResult {
   stars: 0 | 1 | 2 | 3;
   score: number;
   reliability: number; // 0..1 (remaining error budget)
-  latencyShare: number; // 0..1 seconds within p99 SLO
+  latencyShare: number; // 0..1 seconds within the latency SLO
   avgCost: number;
   costOk: boolean;
   lagOk: boolean;
@@ -42,7 +42,7 @@ export function stepRun(level: Level, run: RunState, snap: Snapshot, costPerHour
   r.requests += snap.sys.req;
   r.failures += snap.sys.fail;
   r.hp = Math.max(0, 1 - r.failures / r.allowed);
-  if (snap.sys.req > 0 && snap.sys.p99 > level.slo.p99) r.slowSeconds += 1;
+  if (snap.sys.req > 0 && snap.sys[sloPct(level)] > level.slo.lat) r.slowSeconds += 1;
   r.costSum += costPerHour;
   if (level.lagGoal) r.lastLag = snap.nodes[level.lagGoal.nodeId]?.extra.lag ?? 0;
   if (level.lossGoal) r.dropped += snap.nodes[level.lossGoal.nodeId]?.extra.dropped ?? 0;

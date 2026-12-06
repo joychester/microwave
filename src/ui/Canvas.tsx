@@ -70,6 +70,29 @@ const SimNode = memo(function SimNode({ id, data, selected }: NodeProps<SimNodeT
   }, [s]);
   const hp = cfg.type === 'client' ? sysAvail : s && s.ok + s.err > 0 ? s.ok / (s.ok + s.err) : null;
 
+  // ---- the flame: a red card whose OWN resource is nearly used up is where the system is burning.
+  // Other red cards are usually victims waiting on it, so they stay red without a flame. Threads are
+  // deliberately not counted: a service whose threads are all stuck waiting on a slow dependency
+  // looks busy but isn't the cause.
+  const own = !s ? null
+    : cfg.type === 'service' ? { kind: 'CPU', value: s.cpu }
+    : cfg.type === 'database' ? { kind: t('执行并行数', 'parallel executions'), value: s.util }
+    : cfg.type === 'cache' ? { kind: t('分片', 'shards'), value: s.util }
+    : cfg.type === 'external' ? { kind: t('配额', 'quota'), value: s.util }
+    : null;
+  const burnNow = health === 'crit' && (cfg.type === 'queue' || (own !== null && own.value >= 0.7));
+  // a little hysteresis so the flame doesn't flicker on and off when the load hovers around the line
+  const [burning, setBurning] = useState(false);
+  const calm = useRef(0);
+  useEffect(() => {
+    if (burnNow) { calm.current = 0; setBurning(true); }
+    else if (!s || ++calm.current >= 3) setBurning(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s, burnNow]);
+  const flameTitle = cfg.type === 'queue'
+    ? t('瓶颈：积压还在增长，消费跟不上写入。其他标红的组件多半是被拖累的。', 'Bottleneck: the backlog keeps growing, consumers can\'t keep up. Other red cards are most likely affected by it.')
+    : own ? t(`瓶颈：自身资源（${own.kind} ${fmtPct(own.value)}）快用满了。其他标红的组件多半是被它拖累的。`, `Bottleneck: its own resource (${own.kind} ${fmtPct(own.value)}) is nearly used up. Other red cards are most likely affected by it.`) : '';
+
   const pct = useStore((st) => sloPct(st.topology));
   // Instance count edited while paused: the last live sample still has the old count until the
   // simulation runs again, so show the configured count (not with autoscaling, where the live
@@ -145,12 +168,12 @@ const SimNode = memo(function SimNode({ id, data, selected }: NodeProps<SimNodeT
       <CardProbe cfg={cfg} />
       <CardDelete cfg={cfg} />
       <div className="sn-head">
-        <span className="sn-glyph"><Glyph type={cfg.type} /></span>
+        <span className="sn-glyph"><Glyph type={cfg.type} />{burning && <span className="sn-flame" role="img" aria-label={flameTitle} title={flameTitle}><Flame /></span>}</span>
         <div className="sn-title">
           <CardName cfg={cfg} />
           <div className="sn-kind">{spec.short}{instances && <>{comma}{instances}</>}</div>
         </div>
-        {faulted ? <span className="sn-tag sn-tag--fault">{t('故障中', 'Fault')}</span> : isBottleneck ? <span className="sn-tag">{t('瓶颈', 'Bottleneck')}</span> : null}
+        {faulted ? <span className="sn-tag sn-tag--fault">{t('故障中', 'Fault')}</span> : isBottleneck ? <span className="sn-tag" title={t('容量分析估算：流量继续上涨时最先撑不住的组件', 'Capacity estimate: the first component to give out as traffic grows')}>{t('瓶颈', 'Bottleneck')}</span> : null}
       </div>
       <dl className="sn-stats">
         {stats.map((x) => (
@@ -481,5 +504,21 @@ export function Canvas() {
         </div>
       )}
     </div>
+  );
+}
+
+/** Animated flame on a card that is the current bottleneck (see the node card). */
+function Flame() {
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+      <defs>
+        <linearGradient id="flame-outer" x1="0" y1="1" x2="0" y2="0">
+          <stop offset="0" stopColor="#d6361f" />
+          <stop offset="1" stopColor="#f5821f" />
+        </linearGradient>
+      </defs>
+      <path className="sn-flame-outer" fill="url(#flame-outer)" d="M12 1.5c.6 3.1 3 4.9 4.6 7.2 1.5 2.1 2.4 4.1 2.4 6.3A7 7 0 0 1 5 15c0-2.6 1.2-4.6 2.8-6.3.2 1.5.9 2.6 2 3.3C9.6 8.4 10.4 4.6 12 1.5Z" />
+      <path className="sn-flame-inner" fill="#ffd54a" d="M12 10.5c.4 1.6 1.6 2.6 2.4 3.8.6.9 1 1.8 1 2.8a3.4 3.4 0 0 1-6.8 0c0-1.5.7-2.6 1.6-3.5.1.8.5 1.3 1 1.7-.1-1.7.2-3.3.8-4.8Z" />
+    </svg>
   );
 }

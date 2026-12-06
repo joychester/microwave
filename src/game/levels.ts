@@ -22,7 +22,9 @@ export interface Level {
   difficulty: 1 | 2 | 3 | 4 | 5;
   make: (lang: Lang) => Topology;
   duration: number; // seconds
-  slo: { avail: number; p99: number };
+  /** Latency is judged at `pct` (p95 unless a level says otherwise), the same percentile the lessons and
+   *  the workbench use, so what the player sees in the top bar and on the cards is what gets scored. */
+  slo: { avail: number; lat: number; pct?: 'p95' | 'p99' };
   budget: number; // max average $/h
   errorBudgetFactor: number; // allowed failures = (1 - avail) × expected requests × factor
   traffic: [number, number][]; // [t, rps] piecewise linear
@@ -95,7 +97,7 @@ function fanoutTopo(lang: Lang): Topology {
     ['user', '用户', 'Users'], ['coupon', '优惠券', 'Coupons'], ['reco', '推荐', 'Recommendations'],
   ];
   const nodes = [
-    node('client', 'client', zh ? '用户流量' : 'User traffic', 0, 0, { rps: 300, sloP99: 300, sloPct: 'p99' }),
+    node('client', 'client', zh ? '用户流量' : 'User traffic', 0, 0, { rps: 300, sloP99: 300, sloPct: 'p95' }),
     node('home', 'service', zh ? '首页聚合' : 'Home page', 320, 0, { instances: 4, serviceTime: ln(3, 12) }),
     ...parts.map(([id, z, e], i) => node(id, 'service', zh ? `${z}服务` : e, 680, -225 + i * 90, id === 'reco'
       // a bigger model shipped yesterday: long garbage-collection pauses
@@ -134,7 +136,7 @@ export const LEVELS: Level[] = [
     ],
     make: scaleOutTopo,
     duration: 180,
-    slo: { avail: 0.99, p99: 300 },
+    slo: { avail: 0.99, lat: 300 },
     budget: 2.2,
     errorBudgetFactor: 1.5,
     traffic: [[0, 300], [60, 300], [110, 900], [180, 900]],
@@ -158,7 +160,7 @@ export const LEVELS: Level[] = [
     ],
     make: dbReliefTopo,
     duration: 180,
-    slo: { avail: 0.99, p99: 400 },
+    slo: { avail: 0.99, lat: 400 },
     budget: 2.4,
     errorBudgetFactor: 1.5,
     traffic: [[0, 500], [60, 500], [90, 900], [180, 900]],
@@ -182,7 +184,7 @@ export const LEVELS: Level[] = [
     ],
     make: (lang) => ref(lang, '第 3 关：重试风暴', 'Level 3: Retry storm'),
     duration: 150,
-    slo: { avail: 0.99, p99: 800 },
+    slo: { avail: 0.99, lat: 800 },
     budget: 5.0,
     errorBudgetFactor: 3,
     traffic: [[0, 500], [150, 500]],
@@ -210,7 +212,7 @@ export const LEVELS: Level[] = [
     ],
     make: (lang) => ref(lang, '第 4 关：黑色星期五', 'Level 4: Black Friday'),
     duration: 240,
-    slo: { avail: 0.995, p99: 600 },
+    slo: { avail: 0.995, lat: 600 },
     budget: 8.0,
     errorBudgetFactor: 2,
     traffic: [[0, 500], [30, 500], [60, 1000], [120, 1500], [180, 1500], [205, 600], [240, 600]],
@@ -235,7 +237,7 @@ export const LEVELS: Level[] = [
     ],
     make: poisonTopo,
     duration: 240,
-    slo: { avail: 0.999, p99: 300 },
+    slo: { avail: 0.999, lat: 300 },
     budget: 1.6,
     errorBudgetFactor: 2,
     traffic: [[0, 150], [240, 150]],
@@ -253,17 +255,17 @@ export const LEVELS: Level[] = [
     id: 'fanout', num: 6, difficulty: 4,
     title: L('首页偶尔很慢', 'A sometimes-slow home page'),
     story: L(
-      '首页同时调用 6 个服务，等它们全部返回再拼页面。昨天推荐服务上线了更大的模型，从今天起首页时快时慢，偶尔还报错。每个服务的平均延迟看起来都不高。守住 p99 300ms 和 99.9% 可用性。',
-      'The home page calls six services at once and waits for all of them before building the page. Yesterday the recommendations service shipped a bigger model, and since then the home page is sometimes fast, sometimes slow, with the odd error. Every service\u2019s average latency looks fine. Hold p99 at 300ms and 99.9% availability.',
+      '首页同时调用 6 个服务，等它们全部返回再拼页面。昨天推荐服务上线了更大的模型，从今天起首页时快时慢，偶尔还报错。每个服务的平均延迟看起来都不高。守住 p95 300ms 和 99.9% 可用性。',
+      'The home page calls six services at once and waits for all of them before building the page. Yesterday the recommendations service shipped a bigger model, and since then the home page is sometimes fast, sometimes slow, with the odd error. Every service\u2019s average latency looks fine. Hold p95 at 300ms and 99.9% availability.',
     ),
     tips: [
-      L('首页要等 6 个服务里最慢的那个。看看谁的 p99 最高。', 'The home page waits for the slowest of six. See whose p99 is highest.'),
+      L('首页要等 6 个服务里最慢的那个。看看谁的 p95 最高。', 'The home page waits for the slowest of six. See whose p95 is highest.'),
       L('它不是一直慢，是偶尔停顿一下。加实例能让停顿变少吗？', 'It isn\u2019t slow all the time, it stalls now and then. Will more instances make the stalls rarer?'),
       L('首页没有推荐也能用。', 'The home page works without recommendations.'),
     ],
     make: fanoutTopo,
     duration: 180,
-    slo: { avail: 0.999, p99: 300 },
+    slo: { avail: 0.999, lat: 300 },
     budget: 4.5,
     errorBudgetFactor: 11,
     traffic: [[0, 300], [180, 300]],
@@ -287,7 +289,7 @@ export const LEVELS: Level[] = [
     ],
     make: (lang) => ref(lang, '第 7 关：混沌猴子', 'Level 7: Chaos monkey'),
     duration: 240,
-    slo: { avail: 0.99, p99: 800 },
+    slo: { avail: 0.99, lat: 800 },
     budget: 7.0,
     errorBudgetFactor: 6,
     traffic: [[0, 500], [60, 500], [180, 800], [240, 800]],
@@ -328,6 +330,9 @@ export function planFaults(level: Level, rand: () => number = Math.random): Leve
   }
   return out.sort((a, b) => a.at - b.at);
 }
+
+/** The latency percentile a level is scored at. */
+export const sloPct = (level: Level): 'p95' | 'p99' => level.slo.pct ?? 'p95';
 
 export function trafficAt(level: Level, t: number): number {
   const c = level.traffic;

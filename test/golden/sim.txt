@@ -1,5 +1,5 @@
 === analysis ===
-Postgres     λ=  420 util=30% (primary concurrency) R=5.7ms 
+Postgres     λ=  420 util=30% (primary execution slots in use) R=5.7ms 
 Redis        λ= 1500 util=8% (shards) R=0.8ms 
 Pricing service λ=  650 util=15% (CPU) R=2.7ms 
 Catalog service λ=  500 util=39% (CPU) R=19.4ms 

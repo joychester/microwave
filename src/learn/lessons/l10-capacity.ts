@@ -71,7 +71,7 @@ function make(lang: Lang): Topology {
   const topo = blankTopology(lang);
   topo.name = L('第 10 课：容量规划', 'Lesson 10: capacity planning')[lang];
   const cl = topo.nodes[0];
-  cl.params = { ...cl.params, rps: TODAY, sloAvail: 0.999, sloPct: 'p99', sloP99: 300 };
+  cl.params = { ...cl.params, rps: TODAY, sloAvail: 0.999, sloPct: 'p95', sloP99: 300 };
   delete cl.params.traffic;
   const x = cl.x, y = cl.y;
   const b = newNode('lb', x + 280, y, topo.nodes, lang);
@@ -134,8 +134,8 @@ export const lesson10: Lesson = {
       kind: 'read',
       title: L('一次大促准备', 'Getting ready for a sale'),
       body: L(
-        `画布上是一个接近真实的系统：负载均衡 → API（${API} 个实例）→ Redis 缓存（命中率 ${fmtPct(HIT)}）→ Postgres。今天的高峰是每秒 ${TODAY} 个请求。\n\n三个月后有一场大促，预计高峰是今天的 **3 倍**，每秒 ${SALE} 个。SLO 是可用性 99.9%、p99 不超过 300ms，而且**挂一个实例也要扛住**。\n\n容量规划要回答五个问题：\n\n• 需求有多大：峰值多少、会不会再涨。\n• 现在能扛多少。\n• 瓶颈在哪：先撞墙的是哪个组件。\n• 要加多少：留多少余量，挂一个实例还够不够（N+1）。\n• 花多少钱。\n\n这一课会用到工作台里两样还没用过的工具：底部的"容量分析"和"找上限"。`,
-        `On the canvas is a realistic system: load balancer → API (${API} instances) → Redis cache (${fmtPct(HIT)} hit ratio) → Postgres. Today's peak is ${TODAY} requests a second.\n\nIn three months there's a sale, with a peak expected at **3×** today's, ${SALE} a second. The SLO is 99.9% availability and p99 within 300ms, and it must **survive losing an instance**.\n\nCapacity planning answers five questions:\n\n• How much demand: the peak, and whether it will grow.\n• How much the system takes today.\n• Where the bottleneck is: which component hits the wall first.\n• How much to add: how much headroom, and whether it still holds with one instance down (N+1).\n• What it costs.\n\nThis lesson uses two tools you haven't touched yet, both at the bottom: Capacity, and Find the limit.`,
+        `画布上是一个接近真实的系统：负载均衡 → API（${API} 个实例）→ Redis 缓存（命中率 ${fmtPct(HIT)}）→ Postgres。今天的高峰是每秒 ${TODAY} 个请求。\n\n三个月后有一场大促，预计高峰是今天的 **3 倍**，每秒 ${SALE} 个。SLO 是可用性 99.9%、p95 不超过 300ms，而且**挂一个实例也要扛住**。\n\n容量规划要回答五个问题：\n\n• 需求有多大：峰值多少、会不会再涨。\n• 现在能扛多少。\n• 瓶颈在哪：先撞墙的是哪个组件。\n• 要加多少：留多少余量，挂一个实例还够不够（N+1）。\n• 花多少钱。\n\n这一课会用到工作台里两样还没用过的工具：底部的"容量分析"和"找上限"。`,
+        `On the canvas is a realistic system: load balancer → API (${API} instances) → Redis cache (${fmtPct(HIT)} hit ratio) → Postgres. Today's peak is ${TODAY} requests a second.\n\nIn three months there's a sale, with a peak expected at **3×** today's, ${SALE} a second. The SLO is 99.9% availability and p95 within 300ms, and it must **survive losing an instance**.\n\nCapacity planning answers five questions:\n\n• How much demand: the peak, and whether it will grow.\n• How much the system takes today.\n• Where the bottleneck is: which component hits the wall first.\n• How much to add: how much headroom, and whether it still holds with one instance down (N+1).\n• What it costs.\n\nThis lesson uses two tools you haven't touched yet, both at the bottom: Capacity, and Find the limit.`,
       ),
     },
     {
@@ -221,8 +221,8 @@ export const lesson10: Lesson = {
         if (!p) return L('', '');
         const a = api(c), d = pg(c), r = redis(c);
         return {
-          zh: `规划把 API 从 ${API} 个实例加到 ${a?.params.instances}，Postgres 的并行数从 ${DB_WORKERS} 调到 ${d?.params.workers}，还把 Redis 的分片从 6 减到 ${r?.params.shards}（用不了那么多，省钱）。\n\n${SALE}/s 下可用性 ${fmtAvail(p.avail)}、p95 ${fmtLatency(p.p95)}，成本约每小时 ${money(cost(c))}。按计划扛住了。`,
-          en: `The plan took the API from ${API} instances to ${a?.params.instances}, Postgres from ${DB_WORKERS} parallel executions to ${d?.params.workers}, and trimmed Redis from 6 shards to ${r?.params.shards} (more than it needs, so it saves money).\n\nAt ${SALE}/s: ${fmtAvail(p.avail)} availability, p95 ${fmtLatency(p.p95)}, about ${money(cost(c))} an hour. It holds as planned.`,
+          zh: `规划把 API 从 ${API} 个实例加到 ${a?.params.instances}，Postgres 的主库并行执行数（主库同一时刻能真正执行的查询数，现实中靠升级实例规格来提高）从 ${DB_WORKERS} 调到 ${d?.params.workers}，还把 Redis 的分片从 6 减到 ${r?.params.shards}（用不了那么多，省钱）。\n\n${SALE}/s 下可用性 ${fmtAvail(p.avail)}、p95 ${fmtLatency(p.p95)}，成本约每小时 ${money(cost(c))}。按计划扛住了。`,
+          en: `The plan took the API from ${API} instances to ${a?.params.instances}, Postgres from ${DB_WORKERS} parallel executions on the primary (how many queries it can actually run at once; in production you raise it with a bigger instance) to ${d?.params.workers}, and trimmed Redis from 6 shards to ${r?.params.shards} (more than it needs, so it saves money).\n\nAt ${SALE}/s: ${fmtAvail(p.avail)} availability, p95 ${fmtLatency(p.p95)}, about ${money(cost(c))} an hour. It holds as planned.`,
         };
       },
     },
@@ -286,8 +286,8 @@ export const lesson10: Lesson = {
         const p = m(c, 'replanned'), d = pg(c);
         if (!p || !d) return L('', '');
         return {
-          zh: `Postgres 的并行数调到了 ${d.params.workers}，可用性回到 ${fmtAvail(p.avail)}、p95 ${fmtLatency(p.p95)}。成本约每小时 ${money(cost(c))}。`,
-          en: `Postgres now has ${d.params.workers} parallel executions; availability is back to ${fmtAvail(p.avail)}, p95 ${fmtLatency(p.p95)}. About ${money(cost(c))} an hour.`,
+          zh: `Postgres 的主库并行执行数调到了 ${d.params.workers}，可用性回到 ${fmtAvail(p.avail)}、p95 ${fmtLatency(p.p95)}。成本约每小时 ${money(cost(c))}。`,
+          en: `Postgres now has ${d.params.workers} parallel executions on the primary; availability is back to ${fmtAvail(p.avail)}, p95 ${fmtLatency(p.p95)}. About ${money(cost(c))} an hour.`,
         };
       },
     },

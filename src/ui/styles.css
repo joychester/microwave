@@ -92,6 +92,13 @@
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
+/* On desktop the app fills the window and every panel scrolls on its own; the page itself must never scroll,
+   or a stray overflow lets the whole app slide up and leaves an empty band below it. The narrow (stacked)
+   layout below 861px is meant to scroll as a page, so it keeps normal page scrolling. */
+@media (min-width: 861px) {
+  html, body { overflow: hidden; overscroll-behavior: none; }
+  .app { overflow: hidden; }
+}
 body {
   font-family: var(--font);
   font-size: 13px;
@@ -281,6 +288,16 @@ p { margin: 0; }
 .sn-kind { font-size: 11.5px; color: var(--ink-3); line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sn-tag { flex: none; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--ink); color: var(--on-ink); }
 .sn-tag--fault { background: var(--crit); color: #fff; }
+/* the flame on the card that is the bottleneck right now */
+.sn-glyph { position: relative; }
+/* sits on the top-right corner of the component icon, so it takes no room from the title */
+.sn-flame { position: absolute; right: -9px; top: -12px; display: inline-flex; width: 22px; height: 22px; align-items: flex-end; justify-content: center; pointer-events: auto; }
+.sn-flame svg { overflow: visible; filter: drop-shadow(0 0 3px rgba(245, 110, 31, 0.55)); }
+.sn-flame-outer { transform-origin: 50% 100%; transform-box: fill-box; animation: flame-outer 0.9s ease-in-out infinite alternate; }
+.sn-flame-inner { transform-origin: 50% 100%; transform-box: fill-box; animation: flame-inner 0.6s ease-in-out infinite alternate; }
+@keyframes flame-outer { 0% { transform: scale(1, 1) skewX(0deg); } 50% { transform: scale(0.94, 1.08) skewX(-3deg); } 100% { transform: scale(1.03, 0.95) skewX(3deg); } }
+@keyframes flame-inner { 0% { transform: scale(1, 1); opacity: 0.95; } 100% { transform: scale(0.85, 1.15); opacity: 0.75; } }
+@media (prefers-reduced-motion: reduce) { .sn-flame-outer, .sn-flame-inner { animation: none; } }
 .sn-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 8px 0 0; }
 .sn-stats div { min-width: 0; }
 .sn-stats dt { font-size: 11.5px; color: var(--ink-3); line-height: 1.2; }

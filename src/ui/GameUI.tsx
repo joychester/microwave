@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { fmtCost } from '../engine/cost';
-import { LEVELS, expectedRequests, type Level } from '../game/levels';
+import { LEVELS, expectedRequests, sloPct, type Level } from '../game/levels';
 import { useStore } from './store';
 import { isUnlocked, levelById, useGame } from './game';
 import { useLang, useT } from './i18n';
@@ -106,7 +106,7 @@ export function Brief() {
             <h3>{t('星级', 'Stars')}</h3>
             <ul className="brief-stars">
               <li><Stars n={1} size={14} /><span>{t('过关', 'Clear the level')}</span></li>
-              <li><Stars n={2} size={14} /><span>{t(`90% 的时间 p99 ≤ ${fmtLatency(level.slo.p99)}`, `p99 ≤ ${fmtLatency(level.slo.p99)} for 90% of the time`)}</span></li>
+              <li><Stars n={2} size={14} /><span>{t(`90% 的时间 ${sloPct(level)} ≤ ${fmtLatency(level.slo.lat)}`, `${sloPct(level)} ≤ ${fmtLatency(level.slo.lat)} for 90% of the time`)}</span></li>
               <li><Stars n={3} size={14} /><span>{t(`再加上平均成本 ≤ ${fmtCost(level.budget * 0.8)}/小时`, `…and average cost ≤ ${fmtCost(level.budget * 0.8)}/hour`)}</span></li>
             </ul>
           </section>
@@ -205,7 +205,7 @@ export function GameHud() {
           <Meter label={t('平均成本', 'Avg. cost')} value={Math.min(1, costRatio)} display={`${fmtCost(avgCost)}/h`} tone={costRatio <= 0.8 ? 'ok' : costRatio <= 1 ? 'warn' : 'crit'}
             sub={t(`预算 ${fmtCost(level.budget)}，当前 ${fmtCost(costNow)}`, `budget ${fmtCost(level.budget)}, now ${fmtCost(costNow)}`)} />
           <Meter label={t('延迟达标', 'Latency OK')} value={latShare} display={fmtPct(latShare)} tone={latShare >= 0.9 ? 'ok' : latShare >= 0.75 ? 'warn' : 'crit'}
-            sub={`p99 ≤ ${fmtLatency(level.slo.p99)}`} />
+            sub={`${sloPct(level)} ≤ ${fmtLatency(level.slo.lat)}`} />
           {level.lagGoal && (
             <Meter label={t('Kafka 积压', 'Kafka lag')} value={Math.min(1, lagNow / level.lagGoal.max)} display={fmtCount(lagNow)} tone={lagNow < level.lagGoal.max * 0.5 ? 'ok' : lagNow < level.lagGoal.max ? 'warn' : 'crit'}
               sub={t(`结束时 < ${fmtCount(level.lagGoal.max)}`, `< ${fmtCount(level.lagGoal.max)} at the end`)} />
@@ -274,7 +274,7 @@ export function Result() {
         <table className="res-table">
           <tbody>
             <tr><th scope="row">{t('可靠性（剩余错误预算）', 'Reliability (budget left)')}</th><td>{fmtPct(result.reliability)}</td><td>{result.parts.reliability} / 500</td></tr>
-            <tr><th scope="row">{t('延迟达标时间', 'Time within p99 SLO')}</th><td>{fmtPct(result.latencyShare)}</td><td>{result.parts.latency} / 300</td></tr>
+            <tr><th scope="row">{t(`延迟达标时间（${sloPct(level)}）`, `Time within ${sloPct(level)} SLO`)}</th><td>{fmtPct(result.latencyShare)}</td><td>{result.parts.latency} / 300</td></tr>
             <tr><th scope="row">{t('平均成本', 'Average cost')}</th><td>{fmtCost(result.avgCost)}/h</td><td>{result.parts.cost} / 200</td></tr>
           </tbody>
         </table>

@@ -245,7 +245,7 @@ export function analyze(topo: Topology, targetRps?: number, targetUtil = 0.7, tS
           Seff = Sp * (1 + alpha * (N - 1) + beta * N * (N - 1));
         }
         e.util = (lp * Seff) / w;
-        e.utilKind = L('主库并发', 'primary concurrency');
+        e.utilKind = L('主库执行占用', 'primary execution slots in use');
         const wq = mgcWait(lp, Seff, w, scv(p.writeTime as Dist));
         let repUtil = 0;
         if (repReads > 0) repUtil = (lms * repReads * Sr) / w;
@@ -286,7 +286,7 @@ export function analyze(topo: Topology, targetRps?: number, targetUtil = 0.7, tS
           }
           return best;
         };
-        e.plan = [{ label: L('主库并行数', 'Parallel executions'), param: 'workers', current: w, needed: dbCapFor(1) }];
+        e.plan = [{ label: L('主库并行执行数', 'Parallel executions (primary)'), param: 'workers', current: w, needed: dbCapFor(1) }];
         (e as NodeEstimate & { capFor?: (s: number) => number }).capFor = dbCapFor;
         break;
       }
