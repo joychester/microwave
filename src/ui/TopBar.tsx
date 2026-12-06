@@ -343,6 +343,9 @@ function FileMenu({ sandbox }: { sandbox: boolean }) {
   const showToast = useStore((s) => s.showToast);
   const fileRef = useRef<HTMLInputElement>(null);
   const [copyText, setCopyText] = useState<string | null>(null);
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteText, setPasteText] = useState('');
+  const [pasteErr, setPasteErr] = useState('');
   const framed = (() => { try { return window.self !== window.top; } catch { return true; } })();
   const copy = async (text: string, label: string) => {
     setOpen(false);
@@ -361,6 +364,25 @@ function FileMenu({ sandbox }: { sandbox: boolean }) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   const slug = topology.name.replace(/[\s/\\]+/g, '-');
+  // Parse a topology from JSON or YAML text (JSON is valid YAML, but JSON.parse gives clearer errors) and load it.
+  const importText = (text: string, fallbackName: string, json?: boolean) => {
+    const trimmed = text.trim();
+    if (!trimmed) throw new Error(t('内容为空', 'nothing to import'));
+    const asJson = json ?? /^[[{]/.test(trimmed);
+    const tp = (asJson ? JSON.parse(trimmed) : yaml.load(trimmed)) as Topology;
+    if (!tp || typeof tp !== 'object' || !Array.isArray(tp.nodes) || !Array.isArray(tp.edges)) throw new Error(t('缺少 nodes 或 edges', 'missing nodes or edges'));
+    const name = tp.name || fallbackName;
+    setTopology({ name, nodes: tp.nodes, edges: tp.edges, ...(tp.calibration ? { calibration: tp.calibration } : {}) }, { reset: true });
+    showToast(t(`已导入“${name}”`, `Imported “${name}”`));
+  };
+  const submitPaste = () => {
+    try {
+      importText(pasteText, t('粘贴的拓扑', 'Pasted topology'));
+      setPasteOpen(false); setPasteText(''); setPasteErr('');
+    } catch (err) {
+      setPasteErr(t(`无法导入：${(err as Error).message}`, `Can't import: ${(err as Error).message}`));
+    }
+  };
 
   return (
     <div className="menu menu--end" {...away}>
@@ -372,7 +394,10 @@ function FileMenu({ sandbox }: { sandbox: boolean }) {
           <button type="button" role="menuitem" className="menu-item" onClick={() => copy(yaml.dump(topology, { lineWidth: 120 }), 'YAML')}>{t('复制拓扑 YAML', 'Copy topology as YAML')}</button>
           <button type="button" role="menuitem" className="menu-item" onClick={() => copy(JSON.stringify(topology, null, 2), 'JSON')}>{t('复制拓扑 JSON', 'Copy topology as JSON')}</button>
           {!framed && <button type="button" role="menuitem" className="menu-item" onClick={() => { download(yaml.dump(topology, { lineWidth: 120 }), `${slug}.yaml`, 'text/yaml'); setOpen(false); }}>{t('下载 YAML 文件', 'Download YAML file')}</button>}
-          <button type="button" role="menuitem" className="menu-item" onClick={() => fileRef.current?.click()}>{t('导入 JSON / YAML…', 'Import JSON / YAML…')}</button>
+          {!framed && <button type="button" role="menuitem" className="menu-item" onClick={() => { download(JSON.stringify(topology, null, 2), `${slug}.json`, 'application/json'); setOpen(false); }}>{t('下载 JSON 文件', 'Download JSON file')}</button>}
+          <div className="menu-sep" role="separator" />
+          <button type="button" role="menuitem" className="menu-item" onClick={() => fileRef.current?.click()}>{t('从文件导入（JSON / YAML）…', 'Import from file (JSON / YAML)…')}</button>
+          <button type="button" role="menuitem" className="menu-item" onClick={() => { setOpen(false); setPasteErr(''); setPasteOpen(true); }}>{t('粘贴文本导入…', 'Import from pasted text…')}</button>
           {sandbox && <button type="button" role="menuitem" className="menu-item" onClick={() => { setOpen(false); setCalOpen(true); }}>{t('用生产指标校准（CSV）…', 'Calibrate from metrics (CSV)…')}</button>}
           {sandbox && calBackup && <button type="button" role="menuitem" className="menu-item" onClick={() => { setOpen(false); undoCalibration(); showToast(t('已撤销校准', 'Calibration undone')); }}>{t('撤销校准', 'Undo calibration')}</button>}
         </div>
@@ -390,16 +415,35 @@ function FileMenu({ sandbox }: { sandbox: boolean }) {
           </div>
         </div>
       )}
+      {pasteOpen && (
+        <div className="modal-scrim" onClick={() => setPasteOpen(false)}>
+          <div className="modal" role="dialog" aria-modal="true" aria-label={t('粘贴文本导入', 'Import from pasted text')} onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => { if (e.key === 'Escape') setPasteOpen(false); else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submitPaste(); } }}>
+            <div className="modal-head">
+              <span>{t('粘贴拓扑的 JSON 或 YAML', 'Paste a topology as JSON or YAML')}</span>
+              <button type="button" className="icon-btn" aria-label={t('关闭', 'Close')} onClick={() => setPasteOpen(false)}>
+                <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
+              </button>
+            </div>
+            <textarea className="paste-text" value={pasteText} autoFocus spellCheck={false} aria-label={t('拓扑内容', 'Topology text')}
+              placeholder={t('例如用“复制拓扑 YAML”复制出来的内容', 'For example, what “Copy topology as YAML” copied')}
+              onChange={(e) => { setPasteText(e.target.value); setPasteErr(''); }} />
+            <div className="modal-foot">
+              <span className={pasteErr ? 'modal-err' : 'modal-hint'} role={pasteErr ? 'alert' : undefined}>
+                {pasteErr || t('导入会替换当前画布。', 'Importing replaces the current canvas.')}
+              </span>
+              <button type="button" className="btn" onClick={() => setPasteOpen(false)}>{t('取消', 'Cancel')}</button>
+              <button type="button" className="btn btn--primary" disabled={!pasteText.trim()} onClick={submitPaste}>{t('导入', 'Import')}</button>
+            </div>
+          </div>
+        </div>
+      )}
       <input ref={fileRef} type="file" accept=".json,.yaml,.yml" hidden onChange={async (e) => {
         const f = e.target.files?.[0];
         e.target.value = '';
         if (!f) return;
         try {
-          const text = await f.text();
-          const tp = (f.name.endsWith('.json') ? JSON.parse(text) : yaml.load(text)) as Topology;
-          if (!tp || !Array.isArray(tp.nodes) || !Array.isArray(tp.edges)) throw new Error(t('缺少 nodes 或 edges', 'missing nodes or edges'));
-          setTopology({ name: tp.name || f.name, nodes: tp.nodes, edges: tp.edges, ...(tp.calibration ? { calibration: tp.calibration } : {}) }, { reset: true });
-          showToast(t(`已导入“${tp.name || f.name}”`, `Imported “${tp.name || f.name}”`));
+          importText(await f.text(), f.name, f.name.toLowerCase().endsWith('.json'));
         } catch (err) {
           showToast(t(`导入失败：${(err as Error).message}`, `Import failed: ${(err as Error).message}`), 'warn');
         }

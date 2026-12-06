@@ -45,6 +45,8 @@ Click the clock in the top bar to pick a run length (1, 2, 5, 10 or 30 minutes o
 
 **Cost.** The cost in the top bar and in run reports is estimated from rough unit prices (for example $0.10 per service core-hour, $0.12 per cache shard-hour, $0.40 per database instance-hour). Use it to compare designs, such as more instances versus a cache. It is not a forecast of a real cloud bill: the unit prices are not tied to any provider's price list, and storage, data transfer, usage-based charges and discounts are not modeled.
 
+**Saving and sharing a design.** The canvas is saved in this browser automatically and survives a reload. To move it to another machine, share it or keep it in Git, use the import/export menu (top right): copy the topology as YAML or JSON, or download it as a `.yaml` or `.json` file. To import, pick a file, or choose **Import from pasted text…** and paste what you copied (Ctrl+Enter imports). Importing replaces the current canvas.
+
 ## The e-commerce reference
 
 The default preset, **E-commerce checkout reference**, is a small online shop with 4 services, 1 third-party API and 15 calls:
