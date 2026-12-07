@@ -409,6 +409,22 @@ function LevelOverview() {
   );
 }
 
+/** The canvas name, editable in place; an empty name falls back to the previous one on blur. */
+function TopologyName() {
+  const t = useT();
+  const name = useStore((s) => s.topology.name);
+  const rename = useStore((s) => s.renameTopology);
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = () => { if (draft !== null) rename(draft.trim()); setDraft(null); };
+  return (
+    <input className="ins-name ins-name--topo" aria-label={t('画布名称', 'Canvas name')} title={t('点击改名；下载的文件也用这个名字', 'Click to rename; downloads use this name too')}
+      value={draft ?? name} maxLength={80}
+      onChange={(e) => { setDraft(e.target.value); if (e.target.value.trim()) rename(e.target.value); }}
+      onBlur={commit}
+      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); else if (e.key === 'Escape') { setDraft(null); e.currentTarget.blur(); } }} />
+  );
+}
+
 function SandboxOverview() {
   const t = useT();
   const lang = useLang();
@@ -424,7 +440,7 @@ function SandboxOverview() {
     <div className="ins ins--overview">
       <header className="ins-head">
         <div className="ins-head-main">
-          <div className="ins-title">{topology.name}</div>
+          <TopologyName />
           <p className="ins-sub">{[...parts, edges].join(lang === 'en' ? ', ' : '，')}</p>
           {cal && (
             <p className="ins-sub ins-cal">

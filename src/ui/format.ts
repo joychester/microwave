@@ -108,6 +108,19 @@ export function windowNode(history: Snapshot[], id: string, n = 5): NodeSample |
   };
 }
 
+/** Where a service's time went over the last n samples, as averages per request (ms). */
+export interface Breakdown { total: number; threadWait: number; proc: number; cpuWait: number; down: number }
+export function windowBreakdown(history: Snapshot[], id: string, n = 5): Breakdown | null {
+  let N = 0, q = 0, p = 0, c = 0, d = 0;
+  for (const snap of history.slice(-n)) {
+    const x = snap.nodes[id]?.extra;
+    if (!x?.bdN) continue;
+    N += x.bdN; q += x.bdQueue ?? 0; p += x.bdProc ?? 0; c += x.bdCpuWait ?? 0; d += x.bdDown ?? 0;
+  }
+  if (N === 0) return null;
+  return { total: (q + p + c + d) / N, threadWait: q / N, proc: p / N, cpuWait: c / N, down: d / N };
+}
+
 export type Health = 'idle' | 'ok' | 'warn' | 'crit';
 
 export function nodeHealth(type: NodeType, s: NodeSample | null, prevLag?: number): Health {

@@ -636,20 +636,43 @@ export class Simulator {
   }
 
   // ------------------------------------------------------------ service
-  private handleService(rt: NodeRT, req: Req, done: Done) {
+  private handleService(rt: NodeRT, req: Req, done0: Done) {
     const inst = req.pickInst ? req.pickInst() : this.pickDirect(rt);
+    // Where each request's time goes, for the average breakdown on the card: waiting for a thread,
+    // local processing (I/O, GC and CPU work), waiting for a core, downstream calls. Timestamps only
+    // (no random draws), so the simulation itself is unchanged.
+    const arrive = this.now;
+    let tRun = -1, tIo = -1, tCpu = -1, cpuWork = 0;
+    const done: Done = (ok, c) => {
+      const end = this.now, x = rt.acc.extra;
+      const run = tRun < 0 ? end : tRun;
+      let proc = 0, cpuWait = 0, down = 0;
+      if (tRun >= 0) proc += (tIo < 0 ? end : tIo) - tRun;
+      if (tIo >= 0) { const seg = (tCpu < 0 ? end : tCpu) - tIo; const w = Math.min(seg, cpuWork); proc += w; cpuWait = seg - w; }
+      if (tCpu >= 0) down = end - tCpu;
+      x.bdN = (x.bdN ?? 0) + 1;
+      x.bdQueue = (x.bdQueue ?? 0) + (run - arrive);
+      x.bdProc = (x.bdProc ?? 0) + proc;
+      x.bdCpuWait = (x.bdCpuWait ?? 0) + cpuWait;
+      x.bdDown = (x.bdDown ?? 0) + down;
+      done0(ok, c);
+    };
     const job: Job = {
       arrive: this.now,
       fail: (c) => done(false, c),
       run: (inst, release, epoch) => {
+        tRun = this.now;
         const slow = this.intensity(rt.cfg.id, 'slow');
         const mult = 1 + ((slow.f?.params.multiplier ?? 1) - 1) * slow.v;
         const S = sample(rt.dist('serviceTime'), this.rng) * mult * this.pathCost(rt, req.path);
         const f = rt.num('cpuFraction');
+        cpuWork = (S * f) / this.cpuSpeed(rt);
         // I/O wait (+ GC pause) is a pure delay; the CPU part queues for a core
         this.at(S * (1 - f) + this.gcDelay(rt, inst), () => {
           if (inst.epoch !== epoch) return;
+          tIo = this.now;
           this.cpuRun(rt, inst, S * f, epoch, () => {
+            tCpu = this.now;
             if (req.poison) { release(); done(false, 'poison'); return; }
             const spike = this.intensity(rt.cfg.id, 'errorSpike');
             const er = rt.num('errorRate') * (1 - spike.v) + (spike.f?.params.rate ?? 0) * spike.v;
@@ -1361,6 +1384,10 @@ export class Simulator {
       if (rt.type === 'external') {
         extra.billed = a.extra.billed ?? 0;
         extra.inflight = rt.extInflight;
+      }
+      if (rt.type === 'service' && a.extra.bdN) {
+        // sums (ms) over the requests that finished this second; the UI averages them over its window
+        for (const k of ['bdN', 'bdQueue', 'bdProc', 'bdCpuWait', 'bdDown']) extra[k] = a.extra[k] ?? 0;
       }
       if (rt.type === 'database') {
         extra.conns = rt.openConns;

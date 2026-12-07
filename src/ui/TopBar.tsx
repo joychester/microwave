@@ -345,6 +345,9 @@ function FileMenu({ sandbox }: { sandbox: boolean }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [copyText, setCopyText] = useState<string | null>(null);
   const [pasteOpen, setPasteOpen] = useState(false);
+  const [saveAs, setSaveAs] = useState<'yaml' | 'json' | null>(null);
+  const [saveName, setSaveName] = useState('');
+  const renameTopology = useStore((s) => s.renameTopology);
   const [pasteText, setPasteText] = useState('');
   const [pasteErr, setPasteErr] = useState('');
   const framed = (() => { try { return window.self !== window.top; } catch { return true; } })();
@@ -364,7 +367,18 @@ function FileMenu({ sandbox }: { sandbox: boolean }) {
     a.href = url; a.download = name; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
-  const slug = topology.name.replace(/[\s/\\]+/g, '-');
+  // a file name every OS accepts: spaces and reserved characters become '-'
+  const slugOf = (name: string) => name.trim().replace(/[\s/\\:*?"<>|]+/g, '-').replace(/^-+|-+$/g, '') || 'topology';
+  const openSave = (fmt: 'yaml' | 'json') => { setOpen(false); setSaveName(topology.name); setSaveAs(fmt); };
+  const submitSave = () => {
+    if (!saveAs) return;
+    const name = saveName.trim() || topology.name;
+    renameTopology(name);
+    const tp = { ...topology, name };
+    if (saveAs === 'yaml') download(yaml.dump(tp, { lineWidth: 120 }), `${slugOf(name)}.yaml`, 'text/yaml');
+    else download(JSON.stringify(tp, null, 2), `${slugOf(name)}.json`, 'application/json');
+    setSaveAs(null);
+  };
   // Parse a topology from JSON or YAML text (JSON is valid YAML, but JSON.parse gives clearer errors) and load it.
   const importText = (text: string, fallbackName: string, json?: boolean) => {
     const trimmed = text.trim();
@@ -399,8 +413,8 @@ function FileMenu({ sandbox }: { sandbox: boolean }) {
         <div className="menu-pop" role="menu">
           <button type="button" role="menuitem" className="menu-item" onClick={() => copy(yaml.dump(topology, { lineWidth: 120 }), 'YAML')}>{t('复制拓扑 YAML', 'Copy topology as YAML')}</button>
           <button type="button" role="menuitem" className="menu-item" onClick={() => copy(JSON.stringify(topology, null, 2), 'JSON')}>{t('复制拓扑 JSON', 'Copy topology as JSON')}</button>
-          {!framed && <button type="button" role="menuitem" className="menu-item" onClick={() => { download(yaml.dump(topology, { lineWidth: 120 }), `${slug}.yaml`, 'text/yaml'); setOpen(false); }}>{t('下载 YAML 文件', 'Download YAML file')}</button>}
-          {!framed && <button type="button" role="menuitem" className="menu-item" onClick={() => { download(JSON.stringify(topology, null, 2), `${slug}.json`, 'application/json'); setOpen(false); }}>{t('下载 JSON 文件', 'Download JSON file')}</button>}
+          {!framed && <button type="button" role="menuitem" className="menu-item" onClick={() => openSave('yaml')}>{t('下载 YAML 文件…', 'Download YAML file…')}</button>}
+          {!framed && <button type="button" role="menuitem" className="menu-item" onClick={() => openSave('json')}>{t('下载 JSON 文件…', 'Download JSON file…')}</button>}
           <div className="menu-sep" role="separator" />
           <button type="button" role="menuitem" className="menu-item" onClick={() => fileRef.current?.click()}>{t('从文件导入（JSON / YAML）…', 'Import from file (JSON / YAML)…')}</button>
           <button type="button" role="menuitem" className="menu-item" onClick={() => { setOpen(false); setPasteErr(''); setPasteOpen(true); }}>{t('粘贴文本导入…', 'Import from pasted text…')}</button>
@@ -419,6 +433,28 @@ function FileMenu({ sandbox }: { sandbox: boolean }) {
             </div>
             <textarea readOnly value={copyText} autoFocus onFocus={(e) => e.currentTarget.select()} />
           </div>
+        </div>
+      )}
+      {saveAs && (
+        <div className="modal-scrim" onClick={() => setSaveAs(null)}>
+          <form className="modal modal--save" role="dialog" aria-modal="true" aria-label={t('下载文件', 'Download file')} onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => { e.preventDefault(); submitSave(); }} onKeyDown={(e) => { if (e.key === 'Escape') setSaveAs(null); }}>
+            <div className="modal-head">
+              <span>{saveAs === 'yaml' ? t('下载 YAML 文件', 'Download YAML file') : t('下载 JSON 文件', 'Download JSON file')}</span>
+              <button type="button" className="icon-btn" aria-label={t('关闭', 'Close')} onClick={() => setSaveAs(null)}>
+                <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
+              </button>
+            </div>
+            <label className="save-field">
+              <span>{t('画布名称', 'Canvas name')}</span>
+              <input value={saveName} autoFocus maxLength={80} onFocus={(e) => e.currentTarget.select()} onChange={(e) => setSaveName(e.target.value)} />
+            </label>
+            <div className="modal-foot">
+              <span className="modal-hint">{t('将保存为', 'Saves as')} <code>{slugOf(saveName || topology.name)}.{saveAs}</code>{t('，画布也会改成这个名字。', '; the canvas takes this name too.')}</span>
+              <button type="button" className="btn" onClick={() => setSaveAs(null)}>{t('取消', 'Cancel')}</button>
+              <button type="submit" className="btn btn--primary">{t('下载', 'Download')}</button>
+            </div>
+          </form>
         </div>
       )}
       {pasteOpen && (

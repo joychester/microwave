@@ -19,7 +19,7 @@ import { useLearn } from './learn';
 import { circled, useFlow, useFlowEstimate, useFocusSource, useShownFlow } from './flowPreview';
 import { describeProgram, evalProgram, isProgram } from '../engine/traffic';
 import { useLang, useT, type T } from './i18n';
-import { fmtAvail, fmtCount, fmtLatency, fmtPct, fmtRate, nodeHealth, sloPct, utilLabel, windowNode, windowSys } from './format';
+import { fmtAvail, fmtCount, fmtLatency, fmtPct, fmtRate, nodeHealth, sloPct, utilLabel, windowBreakdown, windowNode, windowSys } from './format';
 
 type SimNodeT = Node<{ cfg: NodeCfg }, 'sim'>;
 type FlowEdgeT = Edge<{ cfg: EdgeCfg; fromType: NodeType; share?: number }, 'flow'>;
@@ -41,6 +41,7 @@ const SimNode = memo(function SimNode({ id, data, selected }: NodeProps<SimNodeT
   // the numbers on the card are over the last 5 s, like the top bar and the inspector
   const history = useStore((st) => st.history);
   const win = useMemo(() => windowNode(history, id, 5), [history, id]);
+  const bd = useMemo(() => (cfg.type === 'service' ? windowBreakdown(history, id, 5) : null), [history, id, cfg.type]);
   const sysAvail = useMemo(() => (cfg.type === 'client' ? windowSys(history, 5)?.avail ?? null : null), [history, cfg.type]);
   const health = nodeHealth(cfg.type, s, prevLag);
   const total = win ? win.ok + win.err : 0;
@@ -126,14 +127,26 @@ const SimNode = memo(function SimNode({ id, data, selected }: NodeProps<SimNodeT
   else if (cfg.type === 'queue') instances = t(`${cfg.params.partitions} 分区`, `${cfg.params.partitions} partitions`);
   else if (cfg.type === 'external') instances = Number(cfg.params.quotaRps) > 0 ? t(`配额 ${fmtRate(Number(cfg.params.quotaRps))}/s`, `quota ${fmtRate(Number(cfg.params.quotaRps))}/s`) : t('不限配额', 'no quota');
 
-  const stats: { k: string; v: string; tone?: 'crit' | 'warn'; sub?: string; est?: boolean }[] = [];
+  const stats: { k: string; v: string; tone?: 'crit' | 'warn'; sub?: string; est?: boolean; tip?: string }[] = [];
+  // what the latency on the card means, and for a service where the average time went
+  const latTip = (() => {
+    if (cfg.type === 'client') return t('端到端响应时间：用户发出请求到收到结果，包含所有下游组件的耗时', 'End-to-end response time: from the user sending a request to getting the result, including every downstream component');
+    if (cfg.type !== 'service') return t('响应时间：这个组件处理一个请求的总耗时，包含排队等待和它的下游调用', 'Response time: the total time this component takes per request, including queueing and its downstream calls');
+    const head = t('响应时间：包含排队等待和下游调用。本地处理时间是在右侧“处理”里设置的参数，不含这两部分。', 'Response time, including queueing and downstream calls. Local processing time is the setting under Processing on the right, without either.');
+    if (!bd) return head;
+    const ms = (v: number) => (v < 0.05 ? '0ms' : fmtLatency(v));
+    const rows = lang === 'en'
+      ? [`Last 5 s, average ${ms(bd.total)} per request:`, `  waiting for a thread  ${ms(bd.threadWait)}`, `  local processing  ${ms(bd.proc)}`, `  waiting for a CPU core  ${ms(bd.cpuWait)}`, `  downstream calls  ${ms(bd.down)}`, '(Averages add up; p95 can’t be split like this.)']
+      : [`最近 5 秒平均每个请求 ${ms(bd.total)}：`, `  等线程  ${ms(bd.threadWait)}`, `  本地处理  ${ms(bd.proc)}`, `  等 CPU 核  ${ms(bd.cpuWait)}`, `  下游调用  ${ms(bd.down)}`, '（平均值可以相加拆分，p95 不行）'];
+    return `${head}\n\n${rows.join('\n')}`;
+  })();
   // the mean in small print under the percentile: the gap between the two is the tail
   // (not on the narrow load-balancer cards, whose latency is only their backends' passed through)
   const avgSub = cfg.type !== 'lb' && win && win.mean !== undefined && isFinite(win.mean) ? t(`均 ${fmtLatency(win.mean)}`, `avg ${fmtLatency(win.mean)}`) : undefined;
   if (cfg.type === 'client') {
     const planned = isProgram(cfg.params.traffic) ? evalProgram(cfg.params.traffic, 0) : Number(cfg.params.rps);
     stats.push({ k: t('发出', 'Sent'), v: win ? `${fmtRate(win.arr)}/s` : `${fmtRate(planned)}/s` });
-    stats.push({ k: pct, v: win ? fmtLatency(win[pct] ?? win.p99) : '—', tone: win && (win[pct] ?? win.p99) > Number(cfg.params.sloP99) ? 'crit' : undefined, sub: avgSub });
+    stats.push({ k: pct, v: win ? fmtLatency(win[pct] ?? win.p99) : '—', tone: win && (win[pct] ?? win.p99) > Number(cfg.params.sloP99) ? 'crit' : undefined, sub: avgSub, tip: latTip });
     stats.push({ k: t('可用性', 'Avail.'), v: sysAvail !== null ? fmtAvail(sysAvail) : '—', tone: sysAvail !== null && sysAvail < Number(cfg.params.sloAvail) ? 'crit' : undefined });
   } else if (cfg.type === 'queue') {
     stats.push({ k: t('写入', 'In'), v: s ? `${fmtRate(s.ok)}/s` : estV !== null ? est(estV) : '—', est: !s && estV !== null });
@@ -141,7 +154,7 @@ const SimNode = memo(function SimNode({ id, data, selected }: NodeProps<SimNodeT
     stats.push({ k: t('积压', 'Lag'), v: s ? fmtCount(s.extra.lag ?? 0) : '—', tone: health === 'crit' ? 'crit' : health === 'warn' ? 'warn' : undefined });
   } else {
     stats.push({ k: t('流量', 'Traffic'), v: win ? `${fmtRate(win.arr)}/s` : estV !== null ? est(estV) : '—', est: !win && estV !== null });
-    stats.push({ k: pct, v: win ? fmtLatency(win[pct] ?? win.p99) : '—', sub: avgSub });
+    stats.push({ k: pct, v: win ? fmtLatency(win[pct] ?? win.p99) : '—', sub: avgSub, tip: latTip });
     stats.push({ k: t('错误', 'Errors'), v: s ? (total > 0 ? fmtPct(errRate, errRate < 0.1 && errRate > 0 ? 1 : 0) : '0%') : '—', tone: errRate > 0.05 ? 'crit' : errRate > 0.005 ? 'warn' : undefined });
   }
 
@@ -198,7 +211,7 @@ const SimNode = memo(function SimNode({ id, data, selected }: NodeProps<SimNodeT
       </div>
       <dl className="sn-stats">
         {stats.map((x) => (
-          <div key={x.k} className={x.tone ? `is-${x.tone}` : ''}><dt>{x.k}</dt><dd className={x.est ? 'sn-est' : undefined} title={x.est ? estTip : undefined}>{x.v}</dd>{x.sub && <dd className="sn-sub" title={t('最近 5 秒的平均延迟', 'Mean latency over the last 5 s')}>{x.sub}</dd>}</div>
+          <div key={x.k} className={`${x.tone ? `is-${x.tone}` : ''}${x.tip ? ' has-tip' : ''}`} title={x.tip}><dt>{x.k}</dt><dd className={x.est ? 'sn-est' : undefined} title={x.est ? estTip : undefined}>{x.v}</dd>{x.sub && <dd className="sn-sub">{x.sub}</dd>}</div>
         ))}
       </dl>
       {ul && (

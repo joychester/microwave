@@ -138,6 +138,7 @@ interface State {
   setTheme: (t: Theme) => void;
   setTopology: (t: Topology, opts?: { reset?: boolean }) => void;
   updateNode: (id: string, patch: Partial<NodeCfg>) => void;
+  renameTopology: (name: string) => void;
   updateNodeParams: (id: string, params: Params) => void;
   updateEdgeParams: (id: string, params: Params) => void;
   addNode: (n: NodeCfg) => void;
@@ -256,6 +257,13 @@ export const useStore = create<State>((set, get) => ({
   updateNode: (id, patch) => {
     const t = get().topology;
     const nt = { ...t, nodes: t.nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)) };
+    set({ topology: nt });
+    scheduleSync(nt);
+  },
+  renameTopology: (name) => {
+    const t = get().topology;
+    if (!name.trim() || name === t.name) return;
+    const nt = { ...t, name };
     set({ topology: nt });
     scheduleSync(nt);
   },
