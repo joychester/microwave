@@ -179,7 +179,7 @@ On the e-commerce reference, the limit is about 1.11× today's traffic. The cons
 
 ## Learning mode
 
-**Learn** in the top bar opens one place with two tabs: **Lessons**, a guided course with one topic per lesson where you predict, try it and see the numbers, all in the real workbench, and **Challenges**, the levels below. Lessons teach; challenges check you can do it without hints. First-time visitors are offered lesson 1 when the app opens.
+**Learn** in the top bar opens one place with two tabs: **Lessons**, a guided course with one topic per lesson where you predict, try it and see the numbers, all in the real workbench, and **Challenges**, the levels below. Lessons teach; challenges check you can do it without hints. Every level's result screen, cleared or failed, lists one or two related lessons with a line on why each matters there; after a failure, the lesson that fits the reason (errors, cost, backlog, lost messages) comes first. A click opens the lesson, and its last step offers **Back to level N** to try again. First-time visitors are offered lesson 1 when the app opens.
 
 You can look back at earlier steps during a lesson: click a finished segment of the progress bar at the top of the lesson panel, or click Back. Each Done box says which window its numbers cover (a step's last seconds, without the transition right after a change), offers to pause so you can compare, and numbers the interface doesn't show anywhere are marked as measured by the lesson. Looking back is read-only: it shows that step's text, the prediction you made and the numbers measured at the time. The simulation keeps going and the workbench is not rewound; click Back to the current step to carry on.
 

@@ -43,6 +43,8 @@ interface LearnState {
   answers: Record<string, number>;
   meas: Record<string, Measure>;
   completed: Record<string, boolean>;
+  /** The challenge level a lesson was opened from (its result screen), to offer the way back at the end. */
+  returnLevel: string | null;
   backup: Topology | null;
   collapsed: boolean;
   /** Read-only look back at an earlier step (its index), or null on the current step. The simulation is not rewound. */
@@ -56,6 +58,8 @@ interface LearnState {
   pickLevel: (id: string) => void;
   closeList: () => void;
   start: (id: string) => void;
+  /** Opens a lesson from a challenge's result screen, remembering the level to come back to. */
+  startFromLevel: (lessonId: string, levelId: string) => void;
   restart: () => void;
   next: () => void;
   skip: () => void;
@@ -83,6 +87,7 @@ export const useLearn = create<LearnState>((set, get) => ({
   answers: {},
   meas: {},
   completed: load(LS_PROGRESS, {} as Record<string, boolean>),
+  returnLevel: null,
   backup: null,
   collapsed: false,
   review: null,
@@ -117,11 +122,15 @@ export const useLearn = create<LearnState>((set, get) => ({
     st.setTopology(lesson.make(st.lang), { reset: true });
     st.setSpeed(lesson.speed ?? 5);
     st.select(null);
-    set({ active: true, listOpen: false, welcome: false, lessonId: id, step: 0, stepDone: false, since: null, held: 0, answers: {}, meas: {}, backup, collapsed: false, review: null, snaps: {} });
+    set({ active: true, listOpen: false, welcome: false, returnLevel: null, lessonId: id, step: 0, stepDone: false, since: null, held: 0, answers: {}, meas: {}, backup, collapsed: false, review: null, snaps: {} });
     save(LS_WELCOME, true);
     evaluate();
   },
-  restart: () => { const id = get().lessonId; if (id) get().start(id); },
+  startFromLevel: (lessonId, levelId) => {
+    get().start(lessonId);
+    if (get().lessonId === lessonId) set({ returnLevel: levelId });
+  },
+  restart: () => { const id = get().lessonId; const back = get().returnLevel; if (id) { get().start(id); set({ returnLevel: back }); } },
   next: () => {
     const lesson = lessonById(get().lessonId);
     if (!lesson) return;
@@ -150,7 +159,7 @@ export const useLearn = create<LearnState>((set, get) => ({
   },
   exit: (keep = false) => {
     const b = get().backup;
-    set({ active: false, lessonId: null, step: 0, stepDone: false, since: null, held: 0, backup: null, listOpen: false, review: null, snaps: {} });
+    set({ active: false, returnLevel: null, lessonId: null, step: 0, stepDone: false, since: null, held: 0, backup: null, listOpen: false, review: null, snaps: {} });
     save(LS_BACKUP, null);
     restoreDuration();
     const st = useStore.getState();

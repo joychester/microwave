@@ -5,6 +5,8 @@ import { useStore } from './store';
 import { isUnlocked, levelById, useGame } from './game';
 import { useLang, useT } from './i18n';
 import { fmtAvail, fmtClock, fmtCount, fmtLatency, fmtPct } from './format';
+import { LESSONS } from '../learn/lessons';
+import { useLearn } from './learn';
 
 // ---------------------------------------------------------------- bits
 export function Stars({ n, size = 18, animate = false }: { n: number; size?: number; animate?: boolean }) {
@@ -278,6 +280,7 @@ export function Result() {
             <tr><th scope="row">{t('平均成本', 'Average cost')}</th><td>{fmtCost(result.avgCost)}/h</td><td>{result.parts.cost} / 200</td></tr>
           </tbody>
         </table>
+        <RelatedLessons level={level} reason={result.won ? undefined : result.reason} />
         <div className="gm-actions">
           <button type="button" className="btn btn--ghost" onClick={showSelect}>{t('选关', 'Levels')}</button>
           <button type="button" className="btn btn--ghost" onClick={() => startDeploy(true)}>{t('从初始布局重来', 'Restart from scratch')}</button>
@@ -286,6 +289,38 @@ export function Result() {
         </div>
       </div>
     </div>
+  );
+}
+
+/** Lessons that teach what this level needs, the ones matching the failure reason first. */
+function RelatedLessons({ level, reason }: { level: Level; reason?: 'errors' | 'cost' | 'lag' | 'loss' }) {
+  const t = useT();
+  const lang = useLang();
+  const completed = useLearn((l) => l.completed);
+  const startFromLevel = useLearn((l) => l.startFromLevel);
+  const items = level.lessons
+    .map((x, i) => ({ ...x, lesson: LESSONS.find((l) => l.id === x.id), rank: reason && x.when?.includes(reason) ? -1 : i }))
+    .filter((x) => x.lesson)
+    .sort((a, b) => a.rank - b.rank);
+  if (!items.length) return null;
+  return (
+    <section className="res-learn" aria-labelledby="res-learn-h">
+      <h3 id="res-learn-h">{reason ? t('补一补这些知识', 'Brush up on these') : t('相关课程', 'Related lessons')}</h3>
+      <ul>
+        {items.map(({ id, why, lesson }) => (
+          <li key={id}>
+            <button type="button" className="res-lesson" onClick={() => startFromLevel(id, level.id)}>
+              <span className="res-lesson-h">
+                <b>{t(`第 ${lesson!.num} 课 · ${lesson!.title.zh}`, `Lesson ${lesson!.num} · ${lesson!.title.en}`)}</b>
+                <span className="res-lesson-m">{t(`约 ${lesson!.minutes} 分钟`, `about ${lesson!.minutes} min`)}{completed[id] ? t(' · 已学过', ' · done') : ''}</span>
+              </span>
+              <span className="res-lesson-why">{why[lang]}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <p className="res-learn-note">{t('学完可以一键回到这一关。', 'When you finish, one click brings you back to this level.')}</p>
+    </section>
   );
 }
 

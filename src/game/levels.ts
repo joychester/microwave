@@ -37,6 +37,9 @@ export interface Level {
   lagGoal?: { nodeId: string; max: number };
   /** Messages the queue may drop over the whole run (its "drop" policy) before the level is lost. */
   lossGoal?: { nodeId: string; max: number };
+  /** Lessons that teach what this level needs, shown on the result screen win or lose. `when` lists the
+   *  failure reasons that put a lesson first. */
+  lessons: { id: string; why: Text; when?: ('errors' | 'cost' | 'lag' | 'loss')[] }[];
 }
 
 // ------------------------------------------------------------------ topologies
@@ -125,6 +128,10 @@ export const LEVELS: Level[] = [
   {
     id: 'scale-out', num: 1, difficulty: 1,
     title: L('第一次扩容', 'First scale-out'),
+    lessons: [
+      { id: 'l02-utilization', when: ['errors'], why: L('利用率越接近 100%，延迟涨得越快。流量涨到 900/s 之前要先留够余量。', 'The closer utilization gets to 100%, the faster latency climbs. Leave headroom before traffic reaches 900/s.') },
+      { id: 'l03-scaling', when: ['cost'], why: L('加实例和加核各有什么效果、各花多少钱。', 'What adding instances and adding cores each buy you, and what each costs.') },
+    ],
     story: L(
       '新功能上线了，运营在第 60 秒开始推广，流量会从 300/s 涨到 900/s。API 服务现在只有 2 个实例。',
       'A new feature just shipped. Marketing starts promoting it at 60 s and traffic climbs from 300/s to 900/s. The API service has only 2 instances.',
@@ -149,6 +156,10 @@ export const LEVELS: Level[] = [
   {
     id: 'db-relief', num: 2, difficulty: 2,
     title: L('给数据库减压', 'Take load off the DB'),
+    lessons: [
+      { id: 'l05-cache', why: L('90% 是读：缓存能把大部分查询挡在数据库前面。', '90% are reads: a cache keeps most queries away from the database.') },
+      { id: 'l04-db-pool', why: L('数据库为什么会扛不住，并行数和连接池怎么限制它的吞吐。', 'Why the database runs out, and how parallel executions and connection pools cap its throughput.') },
+    ],
     story: L(
       '数据库快扛不住了，DBA 说这周不能动它。流量还会从 500/s 涨到 900/s，而 90% 的查询都是读。',
       'The database is close to its limit and the DBA says it can’t be touched this week. Traffic will grow from 500/s to 900/s, and 90% of queries are reads.',
@@ -173,6 +184,9 @@ export const LEVELS: Level[] = [
   {
     id: 'retry-storm', num: 3, difficulty: 3,
     title: L('重试风暴', 'Retry storm'),
+    lessons: [
+      { id: 'l07-retries', why: L('依赖变慢时，重试会把流量放大好几倍；超时、退避和熔断能把它控制住。', 'When a dependency slows down, retries multiply the traffic; timeouts, backoff and circuit breakers keep it in check.') },
+    ],
     story: L(
       '第 45 秒，商品服务的一个依赖会变慢，商品服务整体慢 3 倍，持续 60 秒。预算不够你把它扩到 3 倍。',
       'At 45 s a dependency slows the Catalog service down 3× for 60 seconds. The budget won’t let you triple its capacity.',
@@ -201,6 +215,10 @@ export const LEVELS: Level[] = [
   {
     id: 'black-friday', num: 4, difficulty: 4,
     title: L('黑色星期五', 'Black Friday'),
+    lessons: [
+      { id: 'l08-queues', when: ['lag', 'loss'], why: L('消费跟不上写入时积压会越堆越多：怎么看积压、怎么加消费能力。', 'When consumers fall behind, the backlog keeps growing: how to read it and how to add consuming capacity.') },
+      { id: 'l06-autoscale', when: ['cost', 'errors'], why: L('流量涨到 3 倍时按需扩容，又不让平均成本超预算。', 'Scale with a 3× surge without pushing the average cost over budget.') },
+    ],
     story: L(
       '大促来了。流量在 2 分钟内涨到平时的 3 倍，坚持一分钟后回落。订单事件全部进 Kafka，结束时积压要低于 2000 条。',
       'The sale is on. Traffic triples within two minutes, holds for a minute, then drops. Every order event goes through Kafka, and the backlog must be under 2,000 at the end.',
@@ -226,6 +244,9 @@ export const LEVELS: Level[] = [
   {
     id: 'poison', num: 5, difficulty: 4,
     title: L('毒消息', 'Poison messages'),
+    lessons: [
+      { id: 'l08-queues', why: L('反复失败的消息会卡住整个分区；死信队列把它们挪开，又不丢消息。', 'Messages that keep failing block their whole partition; a dead-letter queue moves them aside without losing them.') },
+    ],
     story: L(
       '每个订单都经过 Kafka 交给通知服务，发短信和邮件。团队怕丢通知，把"反复失败的消息"设成了一直重试。今天订单服务要发新版本。结束时 Kafka 积压要低于 1000 条，而且一条通知都不能丢。',
       'Every order goes through Kafka to the notification service, which sends texts and emails. Afraid of losing notifications, the team set Messages that keep failing to Retry forever. Today the orders service ships a new version. The Kafka backlog must be under 1,000 at the end, and not a single notification may be lost.',
@@ -254,6 +275,10 @@ export const LEVELS: Level[] = [
   {
     id: 'fanout', num: 6, difficulty: 4,
     title: L('首页偶尔很慢', 'A sometimes-slow home page'),
+    lessons: [
+      { id: 'l07-retries', why: L('同时调用好几个服务时，最慢的那个决定整页的耗时（扇出），超时要按这个来设。', 'When a page waits on several services, the slowest one sets the page’s time (fan-out); set timeouts with that in mind.') },
+      { id: 'l02-utilization', why: L('平均延迟不高，不代表 p95 也不高：排队会让少数请求特别慢。', 'A low average doesn’t mean a low p95: queueing makes a few requests very slow.') },
+    ],
     story: L(
       '首页同时调用 6 个服务，等它们全部返回再拼页面。昨天推荐服务上线了更大的模型，从今天起首页时快时慢，偶尔还报错。每个服务的平均延迟看起来都不高。守住 p95 300ms 和 99.9% 可用性。',
       'The home page calls six services at once and waits for all of them before building the page. Yesterday the recommendations service shipped a bigger model, and since then the home page is sometimes fast, sometimes slow, with the odd error. Every service\u2019s average latency looks fine. Hold p95 at 300ms and 99.9% availability.',
@@ -278,6 +303,10 @@ export const LEVELS: Level[] = [
   {
     id: 'chaos', num: 7, difficulty: 5,
     title: L('混沌猴子', 'Chaos monkey'),
+    lessons: [
+      { id: 'l10-capacity', when: ['errors'], why: L('按 N+1 留余量，挂掉一个实例也扛得住；健康检查越快，损失越小。', 'Keep N+1 headroom so losing an instance is survivable; faster health checks lose less.') },
+      { id: 'l06-autoscale', when: ['cost'], why: L('平时少开、需要时自动补上，在故障和成本之间找平衡。', 'Run lean and let autoscaling add capacity when needed, balancing failures against cost.') },
+    ],
     story: L(
       '混沌猴子被放出来了。每隔半分钟左右就会随机制造一次故障，只提前 5 秒预警。流量还会慢慢涨到 800/s。',
       'The chaos monkey is loose. Roughly every half minute it breaks something at random, with only 5 seconds of warning. Traffic also creeps up to 800/s.',

@@ -233,6 +233,7 @@ export function LessonGuide() {
   const curve = lesson.curve ? lesson.curve(c) : [];
   const bars = lesson.bars ? lesson.bars(c).filter((g) => g.rows.length >= 2) : [];
   const challenge = lesson.challenge ? LEVELS.find((v) => v.id === lesson.challenge) : undefined;
+  const back = l.returnLevel ? LEVELS.find((v) => v.id === l.returnLevel) : undefined;
   const head = t(`第 ${lesson.num} 课 · ${lesson.title.zh}`, `Lesson ${lesson.num} · ${lesson.title.en}`);
 
   if (l.collapsed) {
@@ -293,8 +294,9 @@ export function LessonGuide() {
       <footer className="lg-foot">
         {last ? (
           <>
-            <button type="button" className="btn btn--primary" onClick={() => l.exit(true)}>{t('用这个拓扑继续自由实验', 'Keep experimenting here')}</button>
-            {challenge && isUnlocked(challenge.id, useGame.getState().progress)
+            {back && <button type="button" className="btn btn--go" onClick={() => l.pickLevel(back.id)}>{t(`回到挑战第 ${back.num} 关：${back.title.zh}`, `Back to level ${back.num}: ${back.title.en}`)}</button>}
+            <button type="button" className={`btn ${back ? 'btn--ghost' : 'btn--primary'}`} onClick={() => l.exit(true)}>{t('用这个拓扑继续自由实验', 'Keep experimenting here')}</button>
+            {challenge && challenge.id === back?.id ? null : challenge && isUnlocked(challenge.id, useGame.getState().progress)
               ? <button type="button" className="btn btn--ghost" onClick={() => l.pickLevel(challenge.id)}>{t(`去挑战第 ${challenge.num} 关`, `Try level ${challenge.num}`)}</button>
               : <button type="button" className="btn btn--ghost" onClick={() => l.openList('challenges')}>
                   {challenge ? t(`看看挑战关卡（推荐第 ${challenge.num} 关，还没解锁）`, `See the challenges (level ${challenge.num} is recommended, not unlocked yet)`) : t('看看挑战关卡', 'See the challenges')}

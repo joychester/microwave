@@ -862,6 +862,16 @@ fieldset.pf:disabled * { cursor: not-allowed; }
 .res-table th { text-align: left; font-weight: 500; color: var(--ink-2); padding: 6px 12px 6px 0; }
 .res-table td { text-align: right; padding: 6px 0 6px 16px; font-weight: 600; font-stretch: 88%; }
 .res-table tr + tr { border-top: 1px solid var(--line-2); }
+.res-learn { margin: 18px 0 0; text-align: left; }
+.res-learn h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.res-learn ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.res-lesson { display: grid; gap: 3px; width: 100%; text-align: left; font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; cursor: pointer; }
+.res-lesson:hover, .res-lesson:focus-visible { border-color: var(--select); outline: none; }
+.res-lesson-h { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 13.5px; }
+.res-lesson-h b { color: var(--select); }
+.res-lesson-m { margin-left: auto; font-size: 12px; color: var(--ink-3); white-space: nowrap; }
+.res-lesson-why { font-size: 12.5px; color: var(--ink-2); line-height: 1.45; }
+.res-learn-note { margin: 6px 0 0; font-size: 12px; color: var(--ink-3); }
 @media (max-width: 700px) { .brief-cols { grid-template-columns: 1fr; } .res-table { min-width: 0; width: 100%; } .hud-meters { grid-template-columns: 1fr 1fr; } }
 
 .lock-hint { margin: 18px 16px 0; padding-top: 14px; border-top: 1px solid var(--line-2); font-size: 12px; color: var(--ink-3); }
