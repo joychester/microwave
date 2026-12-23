@@ -29,6 +29,9 @@ export interface EdgeCfg {
   from: string;
   to: string;
   params: Params;
+  /** Drawing only: finish the curve within this many px, then run straight to the target, so the line
+   *  can pass between the cards of a nearer column. */
+  bend?: number;
 }
 
 export interface Topology {

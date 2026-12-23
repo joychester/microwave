@@ -299,7 +299,11 @@ const FlowEdge = memo(function FlowEdge(props: EdgeProps<FlowEdgeT>) {
   if (failShare > 0.05 || cbOpen) state = 'crit';
   const width = estMode ? flowWidth(estRate!, estPeak) : flowWidth(rate, peak);
   const arrow = arrowFor(width);
-  const [path, lx, ly] = getBezierPath({ sourceX, sourceY, targetX: targetX - arrow.inset, targetY, sourcePosition, targetPosition });
+  const endX = targetX - arrow.inset;
+  const bend = data!.cfg.bend;
+  const turnX = bend && sourceX + bend < endX ? sourceX + bend : endX;
+  const [curve, lx, ly] = getBezierPath({ sourceX, sourceY, targetX: turnX, targetY, sourcePosition, targetPosition });
+  const path = turnX < endX ? `${curve} L${endX},${targetY}` : curve;
   const dur = 1.2;
   const p = data!.cfg.params;
   const match = (data!.fromType === 'gateway' || data!.fromType === 'service') && String(p.match ?? '') ? String(p.match) : '';
@@ -465,7 +469,7 @@ export function Canvas() {
   const nodeCount = useStore((s) => (useLearn.getState().active ? s.topology.nodes.length : 0));
   useEffect(() => {
     const h = setTimeout(() => fitView(inChallenge
-      ? { padding: { top: '190px', bottom: '24px', left: '24px', right: '24px' }, duration: 300 }
+      ? { padding: { top: '190px', bottom: '48px', left: '24px', right: '24px' }, duration: 300 }
       : learning
         ? { padding: { top: '60px', bottom: '60px', left: '420px', right: '60px' }, maxZoom: 0.9, duration: 300 }
         : { padding: 0.06, duration: 300 }), 60);

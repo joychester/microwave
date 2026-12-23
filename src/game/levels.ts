@@ -99,7 +99,8 @@ function fanoutTopo(lang: Lang): Topology {
     ({ id, type, name, x, y, params: { ...defaultParams(NODE_SPECS[type].params), ...p } });
   const edge = (from: string, to: string, fromT: NodeType, toT: NodeType, p: Params = {}) =>
     ({ id: `${from}->${to}`, from, to, params: { ...edgeDefaultsFor(fromT, toT), ...p } });
-  // the home page asks six services at once (same call order) and waits for all of them
+  // the home page asks six services at once (same call order) and waits for all of them. Two staggered
+  // columns: the lines to the far one run through the gaps of the near one
   const parts: [string, string, string][] = [
     ['product', '商品', 'Products'], ['price', '价格', 'Prices'], ['stock', '库存', 'Stock'],
     ['user', '用户', 'Users'], ['coupon', '优惠券', 'Coupons'], ['reco', '推荐', 'Recommendations'],
@@ -107,7 +108,7 @@ function fanoutTopo(lang: Lang): Topology {
   const nodes = [
     node('client', 'client', zh ? '用户流量' : 'User traffic', 0, 0, { rps: 300, sloP99: 300, sloPct: 'p95' }),
     node('home', 'service', zh ? '首页聚合' : 'Home page', 320, 0, { instances: 4, serviceTime: ln(3, 12) }),
-    ...parts.map(([id, z, e], i) => node(id, 'service', zh ? `${z}服务` : e, 680, -225 + i * 90, id === 'reco'
+    ...parts.map(([id, z, e], i) => node(id, 'service', zh ? `${z}服务` : e, i % 2 ? 960 : 690, (i - 2.5) * 100, id === 'reco'
       // a bigger model shipped yesterday: long garbage-collection pauses
       ? { instances: 3, serviceTime: ln(10, 40), gcEnabled: true, gcInterval: 6, gcPause: ln(1000, 1400) }
       : { instances: 2, serviceTime: ln(8, 30) })),
@@ -117,7 +118,7 @@ function fanoutTopo(lang: Lang): Topology {
     nodes,
     edges: [
       edge('client', 'home', 'client', 'service'),
-      ...parts.map(([id]) => edge('home', id, 'service', 'service', { order: 0 })),
+      ...parts.map(([id], i) => ({ ...edge('home', id, 'service', 'service', { order: 0 }), ...(i % 2 ? { bend: 160 } : {}) })),
     ],
   };
 }
