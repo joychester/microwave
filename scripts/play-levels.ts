@@ -43,6 +43,7 @@ const FIXES: Record<string, Fix> = {
     Object.assign(node(t, 'product').params, { instances: 7, queueTimeout: 300 });
     Object.assign(node(t, 'order').params, { instances: 4 });
     Object.assign(node(t, 'fulfill').params, { instances: 5 });
+    Object.assign(node(t, 'kafka').params, { consumers: 12 });
     Object.assign(node(t, 'pg').params, { workers: 12 });
     Object.assign(node(t, 'lb-order').params, { algorithm: 'least_conn', hcInterval: 3, hcThreshold: 2 });
     Object.assign(node(t, 'lb-product').params, { algorithm: 'least_conn', hcInterval: 3, hcThreshold: 2 });
@@ -76,7 +77,7 @@ function play(level: Level, fix?: Fix, seed = 1) {
 const problems: string[] = [];
 for (const level of LEVELS) {
   if (process.argv[2] && process.argv[2] !== level.id) continue;
-  const seeds = level.chaos ? [1, 7, 42] : [1];
+  const seeds = level.chaos ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] : [1];
   for (const [label, fix, seed] of seeds.flatMap((sd) => [['do nothing', undefined, sd], ['fixed', FIXES[level.id], sd]] as const)) {
     const t0 = Date.now();
     const { res, run, startCost } = play(level, fix, seed);

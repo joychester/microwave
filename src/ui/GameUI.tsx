@@ -4,7 +4,7 @@ import { LEVELS, expectedRequests, sloPct, type FailReason, type Level } from '.
 import { useStore } from './store';
 import { isUnlocked, levelById, useGame } from './game';
 import { useLang, useT } from './i18n';
-import { fmtAvail, fmtClock, fmtCount, fmtLatency, fmtPct } from './format';
+import { fmtClock, fmtCount, fmtLatency, fmtPct } from './format';
 import { LESSONS } from '../learn/lessons';
 import { useLearn } from './learn';
 
@@ -37,8 +37,11 @@ function Meter({ label, value, display, tone, sub, segments = 20 }: { label: str
 function goalLines(level: Level, lang: 'zh' | 'en') {
   const t = (zh: string, en: string) => (lang === 'en' ? en : zh);
   const allowed = Math.round(Math.max(20, (1 - level.slo.avail) * expectedRequests(level) * level.errorBudgetFactor));
+  // the budget is wider than the SLO's own (errorBudgetFactor), so give the share that actually decides the run
+  const pctAllowed = (allowed / expectedRequests(level)) * 100;
+  const share = `${pctAllowed.toFixed(pctAllowed < 0.95 ? 2 : pctAllowed < 2 ? 1 : 0)}%`;
   const lines = [
-    t(`错误预算：最多失败 ${fmtCount(allowed)} 个请求（可用性 SLO ${fmtAvail(level.slo.avail)}）`, `Error budget: at most ${fmtCount(allowed)} failed requests (availability SLO ${fmtAvail(level.slo.avail)})`),
+    t(`错误预算：最多失败 ${fmtCount(allowed)} 个请求（约占全部请求的 ${share}）`, `Error budget: at most ${fmtCount(allowed)} failed requests (about ${share} of all requests)`),
     t(`平均成本不超过 ${fmtCost(level.budget)}/小时`, `Average cost at most ${fmtCost(level.budget)}/hour`),
   ];
   if (level.lagGoal) lines.push(t(`结束时 Kafka 积压低于 ${fmtCount(level.lagGoal.max)} 条`, `Kafka backlog under ${fmtCount(level.lagGoal.max)} at the end`));

@@ -179,7 +179,7 @@ On the e-commerce reference, the limit is about 1.11× today's traffic. The cons
 
 ## Learning mode
 
-**Learn** in the top bar opens one place with two tabs: **Lessons**, a guided course with one topic per lesson where you predict, try it and see the numbers, all in the real workbench, and **Challenges**, the levels below. Lessons teach; challenges check you can do it without hints. Every level's result screen, cleared or failed, lists one or two related lessons with a line on why each matters there; after a failure, the lesson that fits the reason (errors, cost, backlog, lost messages) comes first. A click opens the lesson, and its last step offers **Back to level N** to try again. First-time visitors are offered lesson 1 when the app opens.
+**Learn** in the top bar opens one place with two tabs: **Lessons**, a guided course with one topic per lesson where you predict, try it and see the numbers, all in the real workbench, and **Challenges**, the levels below. Lessons teach; challenges check you can do it without hints. Every level's result screen, cleared or failed, lists one to three related lessons with a line on why each matters there; after a failure, the lesson that fits the reason (errors, cost, backlog, lost messages) comes first. A click opens the lesson, and its last step offers **Back to level N** to try again. First-time visitors are offered lesson 1 when the app opens.
 
 You can look back at earlier steps during a lesson: click a finished segment of the progress bar at the top of the lesson panel, or click Back. Each Done box says which window its numbers cover (a step's last seconds, without the transition right after a change), offers to pause so you can compare, and numbers the interface doesn't show anywhere are marked as measured by the lesson. Looking back is read-only: it shows that step's text, the prediction you made and the numbers measured at the time. The simulation keeps going and the workbench is not rewound; click Back to the current step to carry on.
 
@@ -209,15 +209,15 @@ Open **Learn** in the top bar and pick the **Challenges** tab. Six levels, rough
 | 4 Black Friday | Capacity planning across components, Kafka partitions and consumers, cost control |
 | 5 Poison messages | Telling permanent failures from transient ones. From 45 s a few messages can never be processed (head-of-line blocking: consumers stuck, backlog climbing), so they belong in the dead-letter queue; at 150 s the SMS provider drops out for 10 s without warning, and max attempts and backoff on the Kafka → Notifications line must let retries outlast it, or good notifications get dead-lettered too (limit 50); retries hold consumers, so raise consumers to the partition count and clear the backlog before the end. Dropping messages loses |
 | 6 A sometimes-slow home page | Fan-out and tail latency amplification: the home page calls six services in parallel, and occasional long pauses in Recommendations slow the whole page; give the non-critical call a short timeout and turn on Degrade on failure, as scaling out and retries don't help |
-| 7 Chaos monkey | Overall resilience under random faults (a different fault order each time) |
+| 7 Chaos monkey | A full set of defenses in place before anything breaks: a breaker with a fallback for the slow dependency, a Postgres that survives a Redis flush, and enough Kafka consumers (backlog under 5,000 at the end). The order changes every time, but a slow Catalog and a flushed Redis always come, and no fault comes twice |
 
 Rules: the error budget is your health bar. Failed requests drain it and the level is lost when it runs out; average cost must stay within budget; some levels also require the Kafka backlog under a goal at the end, or no dropped messages. Score = reliability 500 + latency 300 + cost 200. Three stars = clear the level + p95 within SLO at least 90% of the time + average cost ≤ 80% of budget. Progress is saved in the browser.
 
 Levels are defined in `src/game/levels.ts` (traffic curve, fault schedule, locked components and parameters, budget) and scoring in `src/game/rules.ts`; the browser and the headless tests share the same rules.
 
-`npm run levels` plays every level twice, once doing nothing and once with a reasonable fix (the chaos level with three fixed seeds). Doing nothing must lose and the fix must win; otherwise it prints FAIL and exits with a non-zero status.
+`npm run levels` plays every level twice, once doing nothing and once with a reasonable fix (the chaos level with ten fixed seeds). Doing nothing must lose and the fix must win; otherwise it prints FAIL and exits with a non-zero status.
 
-Balance of the chaos level: each attempt draws about seven random faults, and the same fault hurts more late in the level at 800/s, so luck plays a part. Over 40 random seeds the reasonable fix wins about 92% of the time, and doing nothing about 7% (when the faults drawn happen to do almost no harm).
+Balance of the chaos level: each attempt deals six or seven faults from a shuffled menu. The two deadly ones always come, the rest are random, nothing comes twice, and a consumer crash never comes last, so there is time to work off the backlog. Over the ten fixed seeds the reasonable fix always wins and doing nothing always loses; without the circuit breaker about one in ten wins, with a breaker that returns errors instead of a fallback about three in ten, without the extra database parallelism about eight in ten, and without the extra consumers none.
 
 ## Running
 

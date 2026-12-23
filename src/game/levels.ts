@@ -291,8 +291,8 @@ export const LEVELS: Level[] = [
       { id: 'l02-utilization', why: L('平均延迟不高，不代表 p95 也不高：排队会让少数请求特别慢。', 'A low average doesn’t mean a low p95: queueing makes a few requests very slow.') },
     ],
     story: L(
-      '首页同时调用 6 个服务，等它们全部返回再拼页面。昨天推荐服务上线了更大的模型，从今天起首页时快时慢，偶尔还报错。每个服务的平均延迟看起来都不高。守住 p95 300ms 和 99.9% 可用性。',
-      'The home page calls six services at once and waits for all of them before building the page. Yesterday the recommendations service shipped a bigger model, and since then the home page is sometimes fast, sometimes slow, with the odd error. Every service\u2019s average latency looks fine. Hold p95 at 300ms and 99.9% availability.',
+      '首页同时调用 6 个服务，等它们全部返回再拼页面。昨天推荐服务上线了更大的模型，从今天起首页时快时慢，偶尔还报错。每个服务的平均延迟看起来都不高。守住 p95 300ms，失败的请求不超过约 1%。',
+      'The home page calls six services at once and waits for all of them before building the page. Yesterday the recommendations service shipped a bigger model, and since then the home page is sometimes fast, sometimes slow, with the odd error. Every service\u2019s average latency looks fine. Hold p95 at 300ms and keep failures to about 1% of requests.',
     ),
     tips: [
       L('首页要等 6 个服务里最慢的那个。看看谁的 p95 最高。', 'The home page waits for the slowest of six. See whose p95 is highest.'),
@@ -315,23 +315,26 @@ export const LEVELS: Level[] = [
     id: 'chaos', num: 7, difficulty: 5,
     title: L('混沌猴子', 'Chaos monkey'),
     lessons: [
-      { id: 'l10-capacity', when: ['errors'], why: L('按 N+1 留余量，挂掉一个实例也扛得住；健康检查越快，损失越小。', 'Keep N+1 headroom so losing an instance is survivable; faster health checks lose less.') },
-      { id: 'l06-autoscale', when: ['cost'], why: L('平时少开、需要时自动补上，在故障和成本之间找平衡。', 'Run lean and let autoscaling add capacity when needed, balancing failures against cost.') },
+      { id: 'l07-retries', when: ['errors'], why: L('商品服务一变慢，等它的订单服务也会被拖垮：靠熔断和降级把故障挡在一处。', 'When Catalog slows down, Orders waits on it and goes down too: circuit breakers and fallbacks keep the fault in one place.') },
+      { id: 'l05-cache', when: ['errors'], why: L('Redis 一清空，请求全部涌向 Postgres：缓存失效时数据库要扛得住。', 'When Redis is flushed, every read lands on Postgres: the database has to survive a cold cache.') },
+      { id: 'l08-queues', when: ['lag'], why: L('消费跟不上写入，积压就会越堆越多：怎么算够消费能力。', 'When consumers fall behind, the backlog keeps growing: how to size consuming capacity.') },
     ],
     story: L(
-      '混沌猴子被放出来了。每隔半分钟左右就会随机制造一次故障，只提前 5 秒预警。流量还会慢慢涨到 800/s。',
-      'The chaos monkey is loose. Roughly every half minute it breaks something at random, with only 5 seconds of warning. Traffic also creeps up to 800/s.',
+      '混沌猴子被放出来了。每隔半分钟左右就会制造一次故障，只提前 5 秒预警。每局的顺序都不同，但商品服务变慢和 Redis 被清空一定会来。流量还会慢慢涨到 800/s，结束时 Kafka 积压要低于 5000 条。',
+      'The chaos monkey is loose. Roughly every half minute it breaks something, with only 5 seconds of warning. The order changes every time, but a slow Catalog service and a flushed Redis always come. Traffic also creeps up to 800/s, and the Kafka backlog must be under 5,000 at the end.',
     ),
     tips: [
-      L('预先加好防护：熔断、排队超时丢弃、重试预算、留一些余量。', 'Prepare defenses up front: circuit breakers, queue timeouts, retry budgets and some headroom.'),
-      L('故障来了别慌，看“失败原因”图表找到源头。', 'When a fault hits, use the “Why user requests fail” chart to find the source.'),
-      L('LB 用 P2C 或最少连接，宕机实例的影响会小很多。', 'P2C or least-connections on the LBs limits the damage from a crashed instance.'),
+      L('5 秒来不及补救，防护要提前配好。先想清楚：商品服务变慢时，谁在等它？', 'Five seconds is too short to react, so set up defenses first. Start with: when Catalog slows down, who is waiting for it?'),
+      L('订单服务 → 商品服务这条线：打开熔断器，并把“熔断时”改成降级返回。默认是返回错误，订单照样会失败。', 'On the Orders → Catalog line, turn on the circuit breaker and set When open to the fallback. By default it returns an error, so orders still fail.'),
+      L('Redis 清空后，读请求都会打到 Postgres：给它多一些主库并行数，再给商品服务设排队超时，别让请求越堆越久。', 'After a Redis flush, reads all hit Postgres: give it more parallel executions, and set a queue timeout on Catalog so requests don’t pile up.'),
+      L('流量涨到 800/s 时，Kafka 的消费者够不够？没有故障也看一眼积压。各服务也要多留一个实例的余量。', 'Are there enough Kafka consumers at 800/s? Check the backlog even when nothing is broken. Keep a spare instance on each service too.'),
     ],
     make: (lang) => ref(lang, '第 7 关：混沌猴子', 'Level 7: Chaos monkey'),
     duration: 240,
     slo: { avail: 0.99, lat: 800 },
     budget: 7.0,
-    errorBudgetFactor: 6,
+    errorBudgetFactor: 7,
+    lagGoal: { nodeId: 'kafka', max: 5000 },
     traffic: [[0, 500], [60, 500], [180, 800], [240, 800]],
     faults: [],
     chaos: { from: 25, every: [25, 38], telegraph: 5 },
@@ -342,11 +345,11 @@ export const LEVELS: Level[] = [
   },
 ];
 
-// Chaos monkey's menu: [label, spec]
-const CHAOS: { label: Text; spec: Omit<FailureSpec, 'id'> }[] = [
+// Chaos monkey's menu. `core` faults can end an unprepared run on their own, so every attempt has them.
+const CHAOS: { label: Text; core?: boolean; spec: Omit<FailureSpec, 'id'> }[] = [
   { label: L('订单服务实例宕机', 'Orders service instance crash'), spec: { nodeId: 'order', kind: 'instanceDown', params: { count: 1 }, duration_s: 30, recovery_s: 0 } },
-  { label: L('商品服务变慢 4 倍', 'Catalog service 4× slower'), spec: { nodeId: 'product', kind: 'slow', params: { multiplier: 4 }, duration_s: 20, recovery_s: 0 } },
-  { label: L('Redis 被清空', 'Redis flushed'), spec: { nodeId: 'redis', kind: 'flush', params: {}, duration_s: 3, recovery_s: 45 } },
+  { label: L('商品服务变慢 4 倍', 'Catalog service 4× slower'), core: true, spec: { nodeId: 'product', kind: 'slow', params: { multiplier: 4 }, duration_s: 20, recovery_s: 0 } },
+  { label: L('Redis 被清空', 'Redis flushed'), core: true, spec: { nodeId: 'redis', kind: 'flush', params: {}, duration_s: 3, recovery_s: 45 } },
   { label: L('Postgres 慢查询', 'Postgres slow queries'), spec: { nodeId: 'pg', kind: 'slowQuery', params: { multiplier: 4 }, duration_s: 15, recovery_s: 0 } },
   { label: L('履约服务 2 个实例宕机', 'Two Fulfillment instances crash'), spec: { nodeId: 'fulfill', kind: 'instanceDown', params: { count: 2 }, duration_s: 30, recovery_s: 0 } },
   { label: L('Kafka 消费者崩溃', 'Kafka consumers crash'), spec: { nodeId: 'kafka', kind: 'consumerCrash', params: { count: 3 }, duration_s: 30, recovery_s: 0 } },
@@ -354,19 +357,23 @@ const CHAOS: { label: Text; spec: Omit<FailureSpec, 'id'> }[] = [
   { label: L('Postgres 主从切换', 'Postgres failover'), spec: { nodeId: 'pg', kind: 'failover', params: {}, duration_s: 4, recovery_s: 0 } },
 ];
 
-/** All faults for one attempt: fixed ones plus a fresh chaos draw. */
+/** All faults for one attempt: fixed ones plus a fresh chaos draw. Chaos deals from a shuffled menu: the
+ *  core faults always come, the rest fill the remaining slots, and nothing comes twice, so attempts
+ *  differ in order and timing but not much in difficulty. */
 export function planFaults(level: Level, rand: () => number = Math.random): LevelFault[] {
   const out = [...level.faults];
   if (level.chaos) {
-    let t = level.chaos.from;
-    let last = -1;
-    while (t < level.duration - 20) {
-      let i = Math.floor(rand() * CHAOS.length);
-      if (i === last) i = (i + 1) % CHAOS.length;
-      last = i;
-      out.push({ at: Math.round(t), telegraph: level.chaos.telegraph, label: CHAOS[i].label, spec: CHAOS[i].spec });
-      t += level.chaos.every[0] + rand() * (level.chaos.every[1] - level.chaos.every[0]);
-    }
+    const shuffle = <T,>(a: T[]) => {
+      for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+      return a;
+    };
+    const times: number[] = [];
+    for (let t = level.chaos.from; t < level.duration - 20; t += level.chaos.every[0] + rand() * (level.chaos.every[1] - level.chaos.every[0])) times.push(Math.round(t));
+    const deck = shuffle([...CHAOS.filter((c) => c.core), ...shuffle(CHAOS.filter((c) => !c.core))].slice(0, times.length));
+    // the backlog is judged at the end, so a consumer crash needs a slot after it to recover in
+    const z = deck.length - 1;
+    if (z > 0 && deck[z].spec.kind === 'consumerCrash') [deck[z - 1], deck[z]] = [deck[z], deck[z - 1]];
+    deck.forEach((c, i) => out.push({ at: times[i], telegraph: level.chaos!.telegraph, label: c.label, spec: c.spec }));
   }
   return out.sort((a, b) => a.at - b.at);
 }
