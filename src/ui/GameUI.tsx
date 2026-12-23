@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { fmtCost } from '../engine/cost';
-import { LEVELS, expectedRequests, sloPct, type Level } from '../game/levels';
+import { LEVELS, expectedRequests, sloPct, type FailReason, type Level } from '../game/levels';
 import { useStore } from './store';
 import { isUnlocked, levelById, useGame } from './game';
 import { useLang, useT } from './i18n';
@@ -45,6 +45,7 @@ function goalLines(level: Level, lang: 'zh' | 'en') {
   if (level.lossGoal) lines.push(level.lossGoal.max === 0
     ? t('一条消息都不能丢弃', 'Not a single message dropped')
     : t(`丢弃的消息不超过 ${fmtCount(level.lossGoal.max)} 条`, `No more than ${fmtCount(level.lossGoal.max)} messages dropped`));
+  if (level.dlqGoal) lines.push(t(`进死信队列的正常消息不超过 ${fmtCount(level.dlqGoal.max)} 条（坏消息不算）`, `No more than ${fmtCount(level.dlqGoal.max)} good messages dead-lettered (bad ones don’t count)`));
   return lines;
 }
 
@@ -212,6 +213,11 @@ export function GameHud() {
             <Meter label={t('Kafka 积压', 'Kafka lag')} value={Math.min(1, lagNow / level.lagGoal.max)} display={fmtCount(lagNow)} tone={lagNow < level.lagGoal.max * 0.5 ? 'ok' : lagNow < level.lagGoal.max ? 'warn' : 'crit'}
               sub={t(`结束时 < ${fmtCount(level.lagGoal.max)}`, `< ${fmtCount(level.lagGoal.max)} at the end`)} />
           )}
+          {level.dlqGoal && (
+            <Meter label={t('误进死信队列', 'Good msgs in DLQ')} value={Math.min(1, (run?.dlqGood ?? 0) / level.dlqGoal.max)} display={fmtCount(run?.dlqGood ?? 0)}
+              tone={(run?.dlqGood ?? 0) < level.dlqGoal.max * 0.5 ? 'ok' : (run?.dlqGood ?? 0) <= level.dlqGoal.max ? 'warn' : 'crit'}
+              sub={t(`正常消息 ≤ ${fmtCount(level.dlqGoal.max)}`, `good messages ≤ ${fmtCount(level.dlqGoal.max)}`)} />
+          )}
         </div>
         {upcoming && (
           <div className="hud-warn" role="status">
@@ -265,6 +271,7 @@ export function Result() {
     : result.reason === 'cost' ? t(`平均成本 ${fmtCost(result.avgCost)}/h 超出了预算 ${fmtCost(level.budget)}/h。`, `Average cost ${fmtCost(result.avgCost)}/h went over the ${fmtCost(level.budget)}/h budget.`)
     : result.reason === 'lag' ? t(`结束时 Kafka 还积压 ${fmtCount(run.lastLag)} 条，超过了 ${fmtCount(level.lagGoal!.max)}。`, `Kafka still had ${fmtCount(run.lastLag)} messages backed up, over the ${fmtCount(level.lagGoal!.max)} goal.`)
     : result.reason === 'loss' ? t(`Kafka 丢弃了 ${fmtCount(run.dropped)} 条消息：这些通知再也发不出去了。`, `Kafka dropped ${fmtCount(run.dropped)} messages: those notifications will never be sent.`)
+    : result.reason === 'dlq' ? t(`${fmtCount(run.dlqGood)} 条正常通知因为临时故障进了死信队列（上限 ${fmtCount(level.dlqGoal!.max)}）：没丢，但客户也没收到。`, `${fmtCount(run.dlqGood)} good notifications were dead-lettered by a passing fault (limit ${fmtCount(level.dlqGoal!.max)}): not lost, but the customers never got them.`)
     : '';
   return (
     <div className="gm-scrim">
@@ -293,7 +300,7 @@ export function Result() {
 }
 
 /** Lessons that teach what this level needs, the ones matching the failure reason first. */
-function RelatedLessons({ level, reason }: { level: Level; reason?: 'errors' | 'cost' | 'lag' | 'loss' }) {
+function RelatedLessons({ level, reason }: { level: Level; reason?: FailReason }) {
   const t = useT();
   const lang = useLang();
   const completed = useLearn((l) => l.completed);

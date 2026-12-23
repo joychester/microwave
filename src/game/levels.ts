@@ -13,6 +13,9 @@ export interface LevelFault {
   telegraph: number; // seconds of warning shown in the HUD (0 = surprise)
 }
 
+/** Why a run was lost. */
+export type FailReason = 'errors' | 'cost' | 'lag' | 'loss' | 'dlq';
+
 export interface Level {
   id: string;
   num: number;
@@ -37,9 +40,11 @@ export interface Level {
   lagGoal?: { nodeId: string; max: number };
   /** Messages the queue may drop over the whole run (its "drop" policy) before the level is lost. */
   lossGoal?: { nodeId: string; max: number };
+  /** at most this many good messages may end up in the queue's dead-letter queue (only bad ones belong there) */
+  dlqGoal?: { nodeId: string; max: number };
   /** Lessons that teach what this level needs, shown on the result screen win or lose. `when` lists the
    *  failure reasons that put a lesson first. */
-  lessons: { id: string; why: Text; when?: ('errors' | 'cost' | 'lag' | 'loss')[] }[];
+  lessons: { id: string; why: Text; when?: FailReason[] }[];
 }
 
 // ------------------------------------------------------------------ topologies
@@ -245,16 +250,18 @@ export const LEVELS: Level[] = [
     id: 'poison', num: 5, difficulty: 4,
     title: L('毒消息', 'Poison messages'),
     lessons: [
-      { id: 'l08-queues', why: L('反复失败的消息会卡住整个分区；死信队列把它们挪开，又不丢消息。', 'Messages that keep failing block their whole partition; a dead-letter queue moves them aside without losing them.') },
+      { id: 'l08-queues', when: ['lag', 'loss'], why: L('反复失败的消息会卡住整个分区；死信队列把它们挪开，又不丢消息。重试占着消费者时，还要算够消费能力。', 'Messages that keep failing block their whole partition; a dead-letter queue moves them aside without losing them. Retries hold consumers, so count your consuming capacity.') },
+      { id: 'l07-retries', when: ['dlq'], why: L('临时故障要靠重试撑过去：重试的总时长要比故障长，退避让它用更少的次数做到。', 'Transient faults are ridden out by retrying: the retries have to span longer than the fault, and backoff gets there with fewer tries.') },
     ],
     story: L(
-      '每个订单都经过 Kafka 交给通知服务，发短信和邮件。团队怕丢通知，把"反复失败的消息"设成了一直重试。今天订单服务要发新版本。结束时 Kafka 积压要低于 1000 条，而且一条通知都不能丢。',
-      'Every order goes through Kafka to the notification service, which sends texts and emails. Afraid of losing notifications, the team set Messages that keep failing to Retry forever. Today the orders service ships a new version. The Kafka backlog must be under 1,000 at the end, and not a single notification may be lost.',
+      '每个订单都经过 Kafka 交给通知服务，发短信和邮件。团队怕丢通知，把"反复失败的消息"设成了一直重试。今天订单服务要发新版本，而短信服务商最近也不太稳，时不时会断一小会儿。结束时 Kafka 积压要低于 1000 条，一条通知都不能丢，进死信队列的正常通知也不能超过 50 条：那些客户同样没收到通知。',
+      'Every order goes through Kafka to the notification service, which sends texts and emails. Afraid of losing notifications, the team set Messages that keep failing to Retry forever. Today the orders service ships a new version, and the SMS provider has been flaky lately, dropping out for short spells. The Kafka backlog must be under 1,000 at the end, not a single notification may be lost, and no more than 50 good notifications may end up in the dead-letter queue: those customers never got theirs either.',
     ),
     tips: [
       L('积压在涨，先看消费者在干什么：是忙不过来，还是卡住了？', 'The backlog is growing: are the consumers too busy, or stuck?'),
-      L('看看通知服务：流量很低，却一直在报错。', 'Look at the notification service: little traffic, yet it keeps failing.'),
-      L('消费者加得再多，碰到同一种坏消息也会一个个卡住。', 'However many consumers you add, each one gets stuck on the same kind of bad message.'),
+      L('看看通知服务：流量很低，却一直在报错。消费者加得再多，碰到同一种坏消息也会一个个卡住。', 'Look at the notification service: little traffic, yet it keeps failing. However many consumers you add, each one gets stuck on the same kind of bad message.'),
+      L('坏消息重试多少次都没用，短信商断线时的失败却等一等就好。Kafka → 通知服务这条线上的"最多尝试次数"和"退避"，决定一条消息要等多久才被当成坏消息。', 'A bad message fails however often it is retried, while failures during a provider blip go away if you wait. Max attempts and backoff on the Kafka → Notifications line decide how long a message gets before it counts as bad.'),
+      L('重试的时候消费者也被占着：消费者数不要超过分区数，留够消费能力把积压消化掉。', 'Consumers are tied up while they retry: keep consumers within the partition count and leave enough capacity to work off the backlog.'),
     ],
     make: poisonTopo,
     duration: 240,
@@ -263,7 +270,9 @@ export const LEVELS: Level[] = [
     errorBudgetFactor: 2,
     traffic: [[0, 150], [240, 150]],
     faults: [
-      { at: 45, spec: { nodeId: 'kafka', kind: 'poison', params: { share: 0.01 }, duration_s: 0, recovery_s: 0 }, label: L('订单服务发布了新版本', 'The orders service shipped a new version'), telegraph: 10 },
+      { at: 45, spec: { nodeId: 'kafka', kind: 'poison', params: { share: 0.003 }, duration_s: 0, recovery_s: 0 }, label: L('订单服务发布了新版本', 'The orders service shipped a new version'), telegraph: 10 },
+      // a transient outage: every send fails for 10 s, then works again
+      { at: 150, spec: { nodeId: 'notify', kind: 'errorSpike', params: { rate: 1 }, duration_s: 10, recovery_s: 0 }, label: L('短信服务商断线 10 秒', 'The SMS provider drops out for 10 s'), telegraph: 0 },
     ],
     allowedComponents: [],
     lockedNodes: ['client'],
@@ -271,6 +280,7 @@ export const LEVELS: Level[] = [
     newNodeDefaults: {},
     lagGoal: { nodeId: 'kafka', max: 1000 },
     lossGoal: { nodeId: 'kafka', max: 0 },
+    dlqGoal: { nodeId: 'kafka', max: 50 },
   },
   {
     id: 'fanout', num: 6, difficulty: 4,

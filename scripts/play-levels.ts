@@ -32,7 +32,9 @@ const FIXES: Record<string, Fix> = {
     Object.assign(node(t, 'kafka').params, { partitions: 16, consumers: 16 });
   },
   poison: (t) => {
-    Object.assign(node(t, 'kafka').params, { onFail: 'dlq' });
+    // bad messages to the dead-letter queue; retries that outlast a provider blip; consumers to cover the retrying
+    Object.assign(node(t, 'kafka').params, { onFail: 'dlq', consumers: 12 });
+    Object.assign(edge(t, 'kafka', 'notify').params, { maxAttempts: 5, backoffBase: 500, backoffMax: 5000 });
   },
   fanout: (t) => {
     Object.assign(edge(t, 'home', 'reco').params, { timeout: 200, degrade: true });
@@ -81,7 +83,7 @@ for (const level of LEVELS) {
     console.log(
       `${level.id.padEnd(13)} ${label.padEnd(10)} ${res.won ? 'WON ' : 'LOST'} ${'★'.repeat(res.stars).padEnd(3)} score=${String(res.score).padStart(4)}` +
       ` t=${run.seconds}s hp=${(res.reliability * 100).toFixed(0)}% lat=${(res.latencyShare * 100).toFixed(0)}% cost=$${res.avgCost.toFixed(2)} (start $${startCost.toFixed(2)}, budget $${level.budget})` +
-      `${level.lagGoal ? ` lag=${run.lastLag}` : ''}${level.lossGoal ? ` dropped=${run.dropped}` : ''} reason=${res.reason ?? '-'} (${Date.now() - t0}ms)`,
+      `${level.lagGoal ? ` lag=${run.lastLag}` : ''}${level.lossGoal ? ` dropped=${run.dropped}` : ''}${level.dlqGoal ? ` dlqGood=${run.dlqGood}` : ''} reason=${res.reason ?? '-'} (${Date.now() - t0}ms)`,
     );
     if (fix && !res.won) problems.push(`${level.id} seed ${seed}: the reasonable fix should win but lost (${res.reason})`);
     if (!fix && res.won) problems.push(`${level.id} seed ${seed}: doing nothing should lose but won`);

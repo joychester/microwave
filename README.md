@@ -207,7 +207,7 @@ Open **Learn** in the top bar and pick the **Challenges** tab. Six levels, rough
 | 2 Take load off the DB | Adding a cache yourself and rewiring calls |
 | 3 Retry storm | Retry amplification, circuit breakers and fallbacks, dropping requests that queue too long |
 | 4 Black Friday | Capacity planning across components, Kafka partitions and consumers, cost control |
-| 5 Poison messages | Diagnosing head-of-line blocking: consumers stuck on messages that can never be processed while the backlog climbs; switch to the dead-letter queue, adding consumers for a while if needed to clear the backlog; dropping messages loses |
+| 5 Poison messages | Telling permanent failures from transient ones. From 45 s a few messages can never be processed (head-of-line blocking: consumers stuck, backlog climbing), so they belong in the dead-letter queue; at 150 s the SMS provider drops out for 10 s without warning, and max attempts and backoff on the Kafka → Notifications line must let retries outlast it, or good notifications get dead-lettered too (limit 50); retries hold consumers, so raise consumers to the partition count and clear the backlog before the end. Dropping messages loses |
 | 6 A sometimes-slow home page | Fan-out and tail latency amplification: the home page calls six services in parallel, and occasional long pauses in Recommendations slow the whole page; give the non-critical call a short timeout and turn on Degrade on failure, as scaling out and retries don't help |
 | 7 Chaos monkey | Overall resilience under random faults (a different fault order each time) |
 

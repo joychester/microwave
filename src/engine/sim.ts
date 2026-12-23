@@ -958,6 +958,8 @@ export class Simulator {
       }
       const k = policy === 'drop' ? 'dropped' : 'dlq';
       rt.acc.extra[k] = (rt.acc.extra[k] ?? 0) + 1;
+      // a good message that only failed for a passing reason: dead-lettered, so its work never happened
+      if (k === 'dlq' && !msg.bad) rt.acc.extra.dlqGood = (rt.acc.extra.dlqGood ?? 0) + 1;
       this.at(0, () => this.consumeLoop(rt, g, c, eff, gen));
     });
   }
@@ -1400,6 +1402,7 @@ export class Simulator {
         extra.consumed = a.extra.consumed ?? 0;
         extra.dlq = a.extra.dlq ?? 0;
         extra.dropped = a.extra.dropped ?? 0;
+        if (a.extra.dlqGood) extra.dlqGood = a.extra.dlqGood;
         extra.redelivered = a.extra.redelivered ?? 0;
         extra.consumers = this.consumerCount(rt);
       }
