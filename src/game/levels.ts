@@ -43,8 +43,8 @@ export interface Level {
   /** at most this many good messages may end up in the queue's dead-letter queue (only bad ones belong there) */
   dlqGoal?: { nodeId: string; max: number };
   /** Lessons that teach what this level needs, shown on the result screen win or lose. `when` lists the
-   *  failure reasons that put a lesson first. */
-  lessons: { id: string; why: Text; when?: FailReason[] }[];
+   *  failure reasons that put a lesson first; `kinds`, the fault that cost most, goes before that. */
+  lessons: { id: string; why: Text; when?: FailReason[]; kinds?: string[] }[];
 }
 
 // ------------------------------------------------------------------ topologies
@@ -315,8 +315,8 @@ export const LEVELS: Level[] = [
     id: 'chaos', num: 7, difficulty: 5,
     title: L('混沌猴子', 'Chaos monkey'),
     lessons: [
-      { id: 'l07-retries', when: ['errors'], why: L('商品服务一变慢，等它的订单服务也会被拖垮：靠熔断和降级把故障挡在一处。', 'When Catalog slows down, Orders waits on it and goes down too: circuit breakers and fallbacks keep the fault in one place.') },
-      { id: 'l05-cache', when: ['errors'], why: L('Redis 一清空，请求全部涌向 Postgres：缓存失效时数据库要扛得住。', 'When Redis is flushed, every read lands on Postgres: the database has to survive a cold cache.') },
+      { id: 'l07-retries', when: ['errors'], kinds: ['slow', 'errorSpike'], why: L('商品服务一变慢，等它的订单服务也会被拖垮：靠熔断和降级把故障挡在一处。', 'When Catalog slows down, Orders waits on it and goes down too: circuit breakers and fallbacks keep the fault in one place.') },
+      { id: 'l05-cache', when: ['errors'], kinds: ['flush', 'slowQuery'], why: L('Redis 一清空，请求全部涌向 Postgres：缓存失效时数据库要扛得住。', 'When Redis is flushed, every read lands on Postgres: the database has to survive a cold cache.') },
       { id: 'l08-queues', when: ['lag'], why: L('消费跟不上写入，积压就会越堆越多：怎么算够消费能力。', 'When consumers fall behind, the backlog keeps growing: how to size consuming capacity.') },
     ],
     story: L(

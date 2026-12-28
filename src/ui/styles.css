@@ -492,6 +492,8 @@ p { margin: 0; }
 .fp-now-t { fill: var(--ink-2); font-weight: 600; }
 .fp-est { display: grid; gap: 4px; }
 .fp-est-h { display: flex; justify-content: space-between; align-items: baseline; font-size: 11px; font-weight: 600; color: var(--ink-2); }
+.fp-caveat { margin: 6px 0 0; font-size: 11.5px; line-height: 1.45; color: var(--ink-3); }
+.fp-caveat.is-warn { color: var(--warn-ink, var(--warn)); }
 .fp-est-note { font-weight: 400; color: var(--ink-3); border-bottom: 1px dotted var(--ink-3); cursor: help; }
 .fp-est table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
 .fp-est th { text-align: left; font-weight: 500; color: var(--ink); padding: 3px 6px 3px 0; }
@@ -862,6 +864,22 @@ fieldset.pf:disabled * { cursor: not-allowed; }
 .res-table th { text-align: left; font-weight: 500; color: var(--ink-2); padding: 6px 12px 6px 0; }
 .res-table td { text-align: right; padding: 6px 0 6px 16px; font-weight: 600; font-stretch: 88%; }
 .res-table tr + tr { border-top: 1px solid var(--line-2); }
+.res-where { margin: 18px 0 0; text-align: left; }
+.res-where h3 { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 0 6px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.res-where h3 span { font-size: 12px; font-weight: 400; color: var(--ink-3); }
+.rw-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr) 110px max-content; column-gap: 12px; font-size: 13px; }
+.rw-list li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; padding: 6px 0; border-top: 1px solid var(--line-2); }
+.rw-list li:first-child { border-top: 0; }
+.rw-label time { margin-right: 8px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.rw-label small { display: block; font-size: 12px; color: var(--ink-3); }
+.rw-bar { height: 8px; border-radius: 2px; background: var(--line-2); overflow: hidden; }
+.rw-bar i { display: block; height: 100%; background: var(--ink-3); }
+.rw-list b { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.is-top .rw-label { font-weight: 600; }
+.is-top .rw-label small { font-weight: 400; }
+.is-top b { color: var(--ink); }
+.is-lost .is-top b { color: var(--crit); }
+.is-lost .is-top .rw-bar i { background: var(--crit); }
 .res-learn { margin: 18px 0 0; text-align: left; }
 .res-learn h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
 .res-learn ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
@@ -1091,7 +1109,8 @@ fieldset.pf:disabled * { cursor: not-allowed; }
 
 .lg {
   position: absolute; top: 12px; left: 12px; z-index: 6;
-  width: min(380px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow: auto;
+  /* Canvas.tsx leaves room for this width when it fits a lesson */
+  width: min(clamp(380px, 27vw, 440px), calc(100% - 24px)); max-height: calc(100% - 24px); overflow: auto;
   padding: 14px 16px 12px;
   background: var(--raised); color: var(--ink);
   border: 1px solid var(--line); border-radius: var(--r-md);
@@ -1196,10 +1215,10 @@ fieldset.pf:disabled * { cursor: not-allowed; }
 .lgc-dot { fill: var(--ink-3); stroke: var(--paper); stroke-width: 2; }
 .lgc-dot.is-hot { fill: var(--select); }
 /* lesson bar comparison: one row per measured setup */
-.lg-bars { margin: 4px 0 8px; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--paper); display: grid; gap: 6px; }
-.lg-bars figcaption { font-size: 11.5px; color: var(--ink-2); font-weight: 600; }
-.lgb-row { display: grid; grid-template-columns: 92px minmax(0, 1fr) 52px; gap: 8px; align-items: center; font-size: 11.5px; }
-.lgb-label { color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lg-bars { margin: 4px 0 8px; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--paper); display: grid; grid-template-columns: fit-content(48%) minmax(60px, 1fr) max-content; gap: 6px 8px; }
+.lg-bars figcaption { grid-column: 1 / -1; font-size: 11.5px; color: var(--ink-2); font-weight: 600; }
+.lgb-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; font-size: 11.5px; }
+.lgb-label { color: var(--ink-2); line-height: 1.3; }
 .lgb-track { height: 10px; border-radius: 2px; background: var(--line-2); overflow: hidden; }
 .lgb-track i { display: block; height: 100%; border-radius: 2px; background: var(--ink-3); transition: width .4s ease; }
 .lgb-track i.is-bad { background: var(--crit); }

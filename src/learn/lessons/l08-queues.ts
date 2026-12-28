@@ -60,6 +60,10 @@ const errFault = (c: LessonCtx) => {
 const liveLag = (c: LessonCtx) => { const q = kafka(c); return q ? c.latest?.nodes[q.id]?.extra.lag ?? 0 : 0; };
 const liveDelay = (c: LessonCtx) => { const q = kafka(c); return q ? c.latest?.nodes[q.id]?.mean ?? NaN : NaN; };
 
+const NEED_LAG = 300;
+/** 24 consumers in place but nothing left to consume, and no spike on the way. */
+const needsSpike = (c: LessonCtx) => c.running && consumers(c) === MANY && liveLag(c) <= NEED_LAG && !spikeOn(c);
+
 const nm = (mm: Measure | undefined, n: NodeCfg | undefined) => (mm && n ? mm.nodes[n.id] : undefined);
 
 const runOrNull = (c: LessonCtx) => (c.running ? null : '[data-learn="run"]');
@@ -327,12 +331,14 @@ export const lesson08: Lesson = {
       id: 'many',
       kind: 'do',
       title: L('加消费者', 'More consumers'),
-      body: L(
-        `点击 Kafka，把"消费者数"改成 ${MANY}，观察 20 秒，留意 Kafka 卡片上每秒消费多少条，以及底部"事件"里出现了什么。`,
-        `Click Kafka, set Consumers to ${MANY}, and watch for 20 seconds: keep an eye on how many messages a second the Kafka card says are consumed, and on what appears in the Events tab at the bottom.`,
-      ),
-      highlight: (c) => (consumers(c) === MANY ? runOrNull(c) : nodeField(c, kafka(c), '[data-param="consumers"]')),
-      check: (c) => viaQueue(c) && consumers(c) === MANY && partitions(c) === PARTITIONS && !spikeOn(c) && liveLag(c) > 300 && !!m(c, 'spike'),
+      // consumers only show their full speed while messages are waiting: when the backlog has already
+      // drained (a long read, a new run), the learner fires the spike again to build one up
+      body: (c) => ({
+        zh: `点击 Kafka，把"消费者数"改成 ${MANY}，观察 20 秒，留意 Kafka 卡片上每秒消费多少条，以及底部"事件"里出现了什么。${needsSpike(c) ? `\n\n**积压已经消化完了，看不出最快能消费多少**。点击"用户流量"，再触发一次"尖峰"，等积压超过 ${NEED_LAG} 条就会开始计时。` : ''}`,
+        en: `Click Kafka, set Consumers to ${MANY}, and watch for 20 seconds: keep an eye on how many messages a second the Kafka card says are consumed, and on what appears in the Events tab at the bottom.${needsSpike(c) ? `\n\n**The backlog has already drained, so the top speed can't be seen**. Click the traffic source and fire the Spike again; the timer starts once more than ${NEED_LAG} messages are waiting.` : ''}`,
+      }),
+      highlight: (c) => (consumers(c) !== MANY ? nodeField(c, kafka(c), '[data-param="consumers"]') : needsSpike(c) ? clientField(c, '.tm-fire') : runOrNull(c)),
+      check: (c) => viaQueue(c) && consumers(c) === MANY && partitions(c) === PARTITIONS && liveLag(c) > NEED_LAG && !!m(c, 'spike'),
       hold: 20,
       settle: 12,
       measure: 'many',

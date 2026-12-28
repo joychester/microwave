@@ -344,8 +344,9 @@ export const lesson09: Lesson = {
           `按需要的 CPU 算：搜索每秒 ${(RPS / 2) * HOT.search / 100} 个，每个约 ${SEARCH_MS}ms 多一点，约要 9 核；下单还要 0.6 核左右。\n\n• 单体是一个池子，总共要约 9.6 核，按 70% 算要 14 核：把"商城（单体）"的实例数从 ${MONO} 改成 ${MONO_FIX}（多 ${(MONO_FIX - MONO) * CORES} 核）。\n• 微服务里，订单服务的 4 核帮不上忙，搜索服务自己要约 9 核，给到 12 核（利用率约 75%，接近 70% 的经验值）：把"搜索服务"的实例数从 ${SEARCH} 改成 ${SEARCH_FIX}（多 ${(SEARCH_FIX - SEARCH) * CORES} 核）。\n\n改完观察 30 秒。`,
           `Work it out from the CPU needed: ${(RPS / 2) * HOT.search / 100} searches a second at a little over ${SEARCH_MS}ms each take about 9 cores; orders need about 0.6 more.\n\n• The monolith is one pool needing about 9.6 cores, so 14 cores at 70%: set Shop (monolith) instances from ${MONO} to ${MONO_FIX} (${(MONO_FIX - MONO) * CORES} more cores).\n• In the microservices, the orders service's 4 cores can't help, and the search service alone needs about 9, so give it 12 (about 75% utilization, close to the 70% rule of thumb): set Search instances from ${SEARCH} to ${SEARCH_FIX} (${(SEARCH_FIX - SEARCH) * CORES} more cores).\n\nThen watch for 30 seconds.`,
       ),
-      highlight: (c) => (inst(mono(c)) !== MONO_FIX ? nodeField(c, mono(c), '[data-param="instances"]') : inst(searchSvc(c)) !== SEARCH_FIX ? nodeField(c, searchSvc(c), '[data-param="instances"]') : runOrNull(c)),
-      check: (c) => inst(mono(c)) === MONO_FIX && inst(searchSvc(c)) === SEARCH_FIX && inst(ordersSvc(c)) === ORDERS && Math.abs(searchShare(c) - HOT.search) < 1 && !providerSlow(c) && !!m(c, 'surge'),
+      highlight: (c) => (inst(mono(c)) < MONO_FIX ? nodeField(c, mono(c), '[data-param="instances"]') : inst(searchSvc(c)) < SEARCH_FIX ? nodeField(c, searchSvc(c), '[data-param="instances"]') : runOrNull(c)),
+      // more than asked is fine too: the point is that both hold the load
+      check: (c) => inst(mono(c)) >= MONO_FIX && inst(searchSvc(c)) >= SEARCH_FIX && inst(ordersSvc(c)) >= ORDERS && Math.abs(searchShare(c) - HOT.search) < 1 && !providerSlow(c) && !!m(c, 'surge'),
       hold: 30,
       // the search service's backlog from the rush needs a moment to clear
       settle: 15,
@@ -355,13 +356,15 @@ export const lesson09: Lesson = {
         const so = res(c, s, 'mono', '/search'), su = res(c, s, 'micro', '/search');
         const oo = res(c, s, 'mono', '/orders'), ou = res(c, s, 'micro', '/orders');
         if (!so || !su || !oo || !ou) return L('', '');
-        const added = (inst(searchSvc(c)) - SEARCH) * CORES - (inst(mono(c)) - MONO) * CORES;
+        // compare what each needs, not what the learner happened to add
+        const added = (SEARCH_FIX - SEARCH) * CORES - (MONO_FIX - MONO) * CORES;
         const r = reveal(c, 'predict-scale', added, SCALE_OPTIONS);
-        const a = inst(mono(c)) * CORES, d = (inst(searchSvc(c)) + inst(ordersSvc(c))) * CORES;
+        const a = MONO_FIX * CORES, d = (SEARCH_FIX + ORDERS) * CORES;
+        const more = inst(mono(c)) > MONO_FIX || inst(searchSvc(c)) > SEARCH_FIX || inst(ordersSvc(c)) > ORDERS;
         const low = Math.min(so.avail, su.avail, oo.avail, ou.avail);
         return {
-          zh: `两边都恢复了：单体搜索 p95 ${fmtLatency(so.p95)}、下单 ${fmtLatency(oo.p95)}；微服务搜索 ${fmtLatency(su.p95)}、下单 ${fmtLatency(ou.p95)}，${low >= 0.9995 ? '可用性都是 100%' : `可用性最低的也有 ${fmtAvail(low)}`}。\n\n${r.zh}\n\n扛同样的流量，单体用 ${a} 核，微服务用 ${d} 核，还没算 Gateway。**拆分本身不省算力，常常还更费**：每个服务各自要留余量，一个服务闲着的核，别的服务用不上。`,
-          en: `Both have recovered: monolith search p95 ${fmtLatency(so.p95)}, ordering ${fmtLatency(oo.p95)}; microservices search ${fmtLatency(su.p95)}, ordering ${fmtLatency(ou.p95)}, ${low >= 0.9995 ? 'all at 100% availability' : `with availability no lower than ${fmtAvail(low)}`}.\n\n${r.en}\n\nFor the same traffic, the monolith uses ${a} cores and the microservices ${d}, not counting the gateway. **Splitting doesn't save computing power, and often costs more**: each service keeps its own headroom, and one service's idle cores are no use to another.`,
+          zh: `两边都恢复了：单体搜索 p95 ${fmtLatency(so.p95)}、下单 ${fmtLatency(oo.p95)}；微服务搜索 ${fmtLatency(su.p95)}、下单 ${fmtLatency(ou.p95)}，${low >= 0.9995 ? '可用性都是 100%' : `可用性最低的也有 ${fmtAvail(low)}`}。\n\n${r.zh}\n\n扛同样的流量，单体用 ${a} 核，微服务用 ${d} 核，还没算 Gateway${more ? '（按上面算的够用数量比较，不算你多加的）' : ''}。**拆分本身不省算力，常常还更费**：每个服务各自要留余量，一个服务闲着的核，别的服务用不上。`,
+          en: `Both have recovered: monolith search p95 ${fmtLatency(so.p95)}, ordering ${fmtLatency(oo.p95)}; microservices search ${fmtLatency(su.p95)}, ordering ${fmtLatency(ou.p95)}, ${low >= 0.9995 ? 'all at 100% availability' : `with availability no lower than ${fmtAvail(low)}`}.\n\n${r.en}\n\nFor the same traffic, the monolith uses ${a} cores and the microservices ${d}, not counting the gateway${more ? ' (comparing what each needs, not the extra you added)' : ''}. **Splitting doesn't save computing power, and often costs more**: each service keeps its own headroom, and one service's idle cores are no use to another.`,
         };
       },
     },

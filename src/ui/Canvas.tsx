@@ -471,7 +471,7 @@ export function Canvas() {
     const h = setTimeout(() => fitView(inChallenge
       ? { padding: { top: '190px', bottom: '48px', left: '24px', right: '24px' }, duration: 300 }
       : learning
-        ? { padding: { top: '60px', bottom: '60px', left: '420px', right: '60px' }, maxZoom: 0.9, duration: 300 }
+        ? { padding: { top: '60px', bottom: '60px', left: `${Math.round(Math.max(380, Math.min(440, window.innerWidth * 0.27))) + 40}px`, right: '60px' }, maxZoom: 0.9, duration: 300 }
         : { padding: 0.06, duration: 300 }), 60);
     return () => clearTimeout(h);
   }, [loadSeq, fitView, inChallenge, learning, nodeCount]);

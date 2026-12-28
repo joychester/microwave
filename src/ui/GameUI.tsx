@@ -1,12 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
-import { fmtCost } from '../engine/cost';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { costPerHour, fmtCost } from '../engine/cost';
 import { LEVELS, expectedRequests, sloPct, type FailReason, type Level } from '../game/levels';
 import { useStore } from './store';
 import { isUnlocked, levelById, useGame } from './game';
 import { useLang, useT } from './i18n';
 import { fmtClock, fmtCount, fmtLatency, fmtPct } from './format';
+import type { RunState } from '../game/rules';
 import { LESSONS } from '../learn/lessons';
 import { useLearn } from './learn';
+import { breakdown, costliestKind, costOfStretch } from '../game/breakdown';
+import { CAUSE_LABELS } from '../engine/sim';
 
 // ---------------------------------------------------------------- bits
 export function Stars({ n, size = 18, animate = false }: { n: number; size?: number; animate?: boolean }) {
@@ -290,7 +293,8 @@ export function Result() {
             <tr><th scope="row">{t('平均成本', 'Average cost')}</th><td>{fmtCost(result.avgCost)}/h</td><td>{result.parts.cost} / 200</td></tr>
           </tbody>
         </table>
-        <RelatedLessons level={level} reason={result.won ? undefined : result.reason} />
+        <WhereItWent level={level} run={run} reason={result.reason} />
+        <RelatedLessons level={level} run={run} reason={result.won ? undefined : result.reason} />
         <div className="gm-actions">
           <button type="button" className="btn btn--ghost" onClick={showSelect}>{t('选关', 'Levels')}</button>
           <button type="button" className="btn btn--ghost" onClick={() => startDeploy(true)}>{t('从初始布局重来', 'Restart from scratch')}</button>
@@ -302,14 +306,78 @@ export function Result() {
   );
 }
 
+/** Where the run was lost (or, once cleared, where the error budget went): one row per fault or surge. */
+function WhereItWent({ level, run, reason }: { level: Level; run: RunState; reason?: FailReason }) {
+  const t = useT();
+  const lang = useLang();
+  const faults = useGame((g) => g.faults);
+  const topology = useStore((s) => s.topology);
+  const latest = useStore((s) => s.latest);
+  const rows = useMemo(() => breakdown(level, faults, run), [level, faults, run]);
+  if (reason === 'cost') {
+    const { total, byNode } = costPerHour(topology, latest?.nodes);
+    const top = topology.nodes.map((n) => ({ n, c: byNode[n.id] ?? 0 })).filter((x) => x.c > 0).sort((a, b) => b.c - a.c).slice(0, 5);
+    if (!top.length) return null;
+    return (
+      <section className="res-where" aria-labelledby="res-where-h">
+        <h3 id="res-where-h">{t('钱花在哪', 'Where the money went')}</h3>
+        <ul className="rw-list">
+          {top.map(({ n, c }, i) => (
+            <li key={n.id} className={i === 0 ? 'is-top' : ''}>
+              <span className="rw-label">{n.name}</span>
+              <span className="rw-bar"><i style={{ width: `${(c / top[0].c) * 100}%` }} /></span>
+              <b>{fmtCost(c)}/h</b>
+            </li>
+          ))}
+        </ul>
+        <p className="res-learn-note">{t(`按结束时的配置算，合计 ${fmtCost(total)}/h。`, `From the setup at the end, ${fmtCost(total)}/h in all.`)}</p>
+      </section>
+    );
+  }
+  const cost = rows.map((r) => costOfStretch(r, reason));
+  const max = Math.max(...cost);
+  // nothing to compare: the level has no events, or the run hardly lost anything
+  if (rows.length < 2 || max <= 0 || (!reason && max < run.allowed * 0.01)) return null;
+  const top = cost.indexOf(max);
+  const show = (r: (typeof rows)[number], c: number) =>
+    reason === 'lag' ? `${c >= 0 ? '+' : '−'}${fmtCount(Math.abs(c))}`
+    : reason === 'dlq' || reason === 'loss' ? fmtCount(c)
+    : r.budget > 0 && r.budget < 0.005 ? '<1%' : fmtPct(Math.min(1, r.budget));
+  const title = !reason ? t('错误预算花在哪', 'Where the error budget went') : t('输在哪', 'Where it went wrong');
+  const unit = reason === 'lag' ? t('Kafka 积压的变化', 'Change in the Kafka backlog')
+    : reason === 'dlq' ? t('误进死信队列的正常消息', 'Good messages dead-lettered')
+    : reason === 'loss' ? t('丢弃的消息', 'Messages dropped') : t('用掉的错误预算', 'Error budget spent');
+  return (
+    <section className="res-where" aria-labelledby="res-where-h">
+      <h3 id="res-where-h">{title}<span>{unit}</span></h3>
+      <ul className="rw-list">
+        {rows.map((r, i) => {
+          const cause = r.cause && (!reason || reason === 'errors') && r.budget >= 0.01 ? CAUSE_LABELS[r.cause]?.[lang] ?? r.cause : null;
+          const notes = [cause && t(`主要是${cause}`, `mostly: ${cause}`), r.slow > 0 && t(`延迟超标 ${r.slow} 秒`, `${r.slow} s over the latency goal`)].filter(Boolean);
+          return (
+            <li key={r.at} className={i === top ? 'is-top' : ''}>
+              <span className="rw-label"><time>{fmtClock(r.at * 1000)}</time>{r.label[lang]}{notes.length > 0 && <small>{notes.join(lang === 'en' ? '; ' : '，')}</small>}</span>
+              <span className="rw-bar"><i style={{ width: `${Math.max(0, (cost[i] / max) * 100)}%` }} /></span>
+              <b>{show(r, cost[i])}</b>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="res-learn-note">{t('每一行从这件事发生算到下一件事发生。前一次故障没恢复的影响，会算进后一行。', 'Each row runs until the next event. Damage an earlier fault left behind counts in the later row.')}</p>
+    </section>
+  );
+}
+
 /** Lessons that teach what this level needs, the ones matching the failure reason first. */
-function RelatedLessons({ level, reason }: { level: Level; reason?: FailReason }) {
+function RelatedLessons({ level, run, reason }: { level: Level; run: RunState; reason?: FailReason }) {
   const t = useT();
   const lang = useLang();
   const completed = useLearn((l) => l.completed);
   const startFromLevel = useLearn((l) => l.startFromLevel);
+  const faults = useGame((g) => g.faults);
+  const kind = reason ? costliestKind(level, faults, run, reason) : undefined;
   const items = level.lessons
-    .map((x, i) => ({ ...x, lesson: LESSONS.find((l) => l.id === x.id), rank: reason && x.when?.includes(reason) ? -1 : i }))
+    .map((x, i) => ({ ...x, lesson: LESSONS.find((l) => l.id === x.id), rank: !reason || !x.when?.includes(reason) ? i : kind && x.kinds?.includes(kind) ? -2 : -1 }))
     .filter((x) => x.lesson)
     .sort((a, b) => a.rank - b.rank);
   if (!items.length) return null;

@@ -51,6 +51,8 @@ export function isUnlocked(id: string, progress: Record<string, Progress>): bool
 
 let countdownTimer: ReturnType<typeof setInterval> | null = null;
 
+let dockFolded = false;
+
 export const useGame = create<GameState>((set, get) => ({
   mode: 'sandbox',
   phase: 'select',
@@ -74,6 +76,8 @@ export const useGame = create<GameState>((set, get) => ({
   exitChallenge: () => {
     if (countdownTimer) clearInterval(countdownTimer);
     const st = useStore.getState();
+    if (dockFolded && !st.dockOpen) st.setDock(null);
+    dockFolded = false;
     const b = get().backup;
     set({ mode: 'sandbox', levelId: null, run: null, result: null, backup: null, phase: 'select' });
     if (b) st.setTopology(b, { reset: true });
@@ -88,6 +92,8 @@ export const useGame = create<GameState>((set, get) => ({
     const level = levelById(get().levelId);
     if (!level) return;
     const st = useStore.getState();
+    // on a short window the bottom panel leaves little canvas: fold it away for the level (exit brings it back)
+    if (fresh && st.dockOpen && !dockFolded && window.innerHeight <= 860) { st.setDock(null); dockFolded = true; }
     if (fresh) {
       const topo = level.make(st.lang);
       const client = topo.nodes.find((n) => n.type === 'client');

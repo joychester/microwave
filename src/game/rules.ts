@@ -13,6 +13,8 @@ export interface RunState {
   lastLag: number;
   dropped: number; // messages the queue threw away (lossGoal)
   dlqGood: number; // good messages the queue dead-lettered (dlqGoal)
+  /** one entry per second, for the breakdown on the result screen */
+  log: { fail: number; slow: boolean; lag: number; dlq: number; dropped: number; causes: Record<string, number> }[];
   over: boolean;
   lostReason?: 'budget' | null;
 }
@@ -34,7 +36,7 @@ export interface RunResult {
 
 export function initRun(level: Level): RunState {
   const allowed = Math.max(20, (1 - level.slo.avail) * expectedRequests(level) * level.errorBudgetFactor);
-  return { seconds: 0, requests: 0, failures: 0, allowed, hp: 1, slowSeconds: 0, costSum: 0, lastLag: 0, dropped: 0, dlqGood: 0, over: false };
+  return { seconds: 0, requests: 0, failures: 0, allowed, hp: 1, slowSeconds: 0, costSum: 0, lastLag: 0, dropped: 0, dlqGood: 0, log: [], over: false };
 }
 
 export function stepRun(level: Level, run: RunState, snap: Snapshot, costPerHour: number): RunState {
@@ -44,11 +46,13 @@ export function stepRun(level: Level, run: RunState, snap: Snapshot, costPerHour
   r.requests += snap.sys.req;
   r.failures += snap.sys.fail;
   r.hp = Math.max(0, 1 - r.failures / r.allowed);
-  if (snap.sys.req > 0 && snap.sys[sloPct(level)] > level.slo.lat) r.slowSeconds += 1;
+  const slow = snap.sys.req > 0 && snap.sys[sloPct(level)] > level.slo.lat;
+  if (slow) r.slowSeconds += 1;
   r.costSum += costPerHour;
   if (level.lagGoal) r.lastLag = snap.nodes[level.lagGoal.nodeId]?.extra.lag ?? 0;
   if (level.lossGoal) r.dropped += snap.nodes[level.lossGoal.nodeId]?.extra.dropped ?? 0;
   if (level.dlqGoal) r.dlqGood += snap.nodes[level.dlqGoal.nodeId]?.extra.dlqGood ?? 0;
+  r.log = [...run.log, { fail: snap.sys.fail, slow, lag: r.lastLag, dlq: r.dlqGood - run.dlqGood, dropped: r.dropped - run.dropped, causes: snap.sys.causes }];
   if (r.hp <= 0) { r.over = true; r.lostReason = 'budget'; }
   if (r.seconds >= level.duration) r.over = true;
   return r;

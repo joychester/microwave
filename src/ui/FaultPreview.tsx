@@ -110,6 +110,7 @@ export function FaultPreview({ node, spec, vals, dur, rec }: { node: NodeCfg; sp
   const topology = useStore((s) => s.topology);
   const simSec = useStore((s) => Math.floor(s.simTime / 1000));
   const impact = useMemo(() => estimateImpact(topology, node.id, spec.kind, vals, simSec), [topology, node.id, spec.kind, vals, simSec]);
+  const retried = topology.edges.some((e) => e.to === node.id && Number(e.params.maxAttempts ?? 1) > 1);
   const direct = directEffect(spec.kind, vals, t);
 
   const util = (u: number) => (!isFinite(u) || u >= 1 ? t('过载', 'overloaded') : `${Math.round(u * 100)}%`);
@@ -136,6 +137,9 @@ export function FaultPreview({ node, spec, vals, dur, rec }: { node: NodeCfg; sp
               ))}
             </tbody>
           </table>
+          <p className={`fp-caveat${retried ? ' is-warn' : ''}`}>{retried
+            ? t('调用方开了重试：一旦开始超时，重试会让流量成倍上涨，实际往往比这里严重得多。', 'Callers retry this component: once calls time out, retries multiply the traffic, so the real impact is often far worse than this.')
+            : t('没算重试、超时和故障扩散，以运行结果为准。', 'Leaves out retries, timeouts and spreading failures; trust the run.')}</p>
         </div>
       )}
       {direct && <p className="fp-direct">{direct}</p>}

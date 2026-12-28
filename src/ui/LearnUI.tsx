@@ -405,7 +405,8 @@ export function LessonHighlight() {
         const next = sel ? document.querySelector(sel) : null;
         if (next !== el) {
           el = next;
-          if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          // in the side panel, bring the field to the middle: at the very edge it is easy to miss
+          if (el) el.scrollIntoView({ block: el.closest('.inspector') ? 'center' : 'nearest', behavior: 'smooth' });
         }
       }
       const r = el?.getBoundingClientRect();
