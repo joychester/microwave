@@ -305,7 +305,12 @@ When a caller times out, the callee keeps working. The **wasted work** metric co
 
 - Every request to a service follows the same handler (no per-endpoint handlers); paths only matter for gateway routing
 - Network latency is sampled independently; there is no bandwidth or packet-loss model
+- A circuit breaker belongs to a line, so all instances of the caller share one state; real systems usually trip per instance
+- Thread context switching, memory leaks and OOM, and disk IOPS are not modelled. Approximate them with a longer processing time or by injecting an instance crash or a slowdown
+- There is no end-to-end deadline: after the caller gives up, downstream services still finish the work (shown as wasted in the metrics)
+- Whole CPU cores are how many requests can compute at once; a fractional limit (1.5 cores, 500m) acts as a container CPU limit: cores × 100 ms of CPU time per 100 ms period, then throttled until the next one. The analytical layer uses average usage only, without the long tail throttling causes
 - A cache's origin calls hang off the cache node's outgoing edges, and connection pools are counted per original caller instance
+- After a database call times out, the database still finishes the query. What happens to the connection is set on the line (After a call times out, its connection is): returned at once (default, the optimistic case), held until the query ends, or dropped and reopened (the old connection stays open on the database until its query ends, which pushes the connection count up). None of them models cancelling the query
 - Parallel calls finish with the slowest one; the analytical layer estimates that wait as E[max] of exponential-like latencies, which is close but not exact for long-tailed calls
 - The analytical layer ignores retries and faults; it is a steady-state reference, and the simulation is the source of truth for dynamics
 

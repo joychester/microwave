@@ -74,7 +74,8 @@ class Fifo<T> {
   push(v: T) { this.a.push(v); }
   shift(): T | undefined {
     if (this.h >= this.a.length) return undefined;
-    const v = this.a[this.h++];
+    const v = this.a[this.h];
+    this.a[this.h++] = undefined as T; // drop the reference now: finished requests must not stay in memory
     if (this.h > 4096 && this.h * 2 > this.a.length) { this.a = this.a.slice(this.h); this.h = 0; }
     return v;
   }
@@ -99,9 +100,9 @@ interface ConnPool {
   target: NodeRT;
 }
 
-let INST_SEQ = 0;
+const CFS_PERIOD = 100; // ms, the Linux default
+
 class Instance {
-  id = INST_SEQ++;
   busy = 0;
   cpuActive = 0;
   queue = new Fifo<Job>();
@@ -114,9 +115,13 @@ class Instance {
   epoch = 0;
   gcUntil = 0;
   nextGc = -1;
+  /** CPU quota (fractional cores only): where this instance's 100 ms periods start, and ms used per period */
+  quotaOff = -1;
+  quota = new Map<number, number>();
   lastT: number;
   pools: { edge: EdgeRT; pool: ConnPool }[] = [];
-  constructor(now: number) { this.lastT = now; }
+  /** `id` is the order of creation: scaling in removes the newest first */
+  constructor(now: number, readonly id: number) { this.lastT = now; }
 }
 
 interface Acc {
@@ -178,6 +183,8 @@ class EdgeRT {
   cbState: 0 | 1 | 2 = 0;
   cbOpenedAt = 0;
   cbHalfInflight = 0;
+  /** goes up on every state change, so a call is only counted in the state that let it through */
+  cbGen = 0;
   cbHalfOk = 0;
   cbBuckets: { sec: number; ok: number; fail: number }[] = [];
   pools = new Map<Instance, ConnPool>();
@@ -216,6 +223,7 @@ export class Simulator {
   now = 0;
   private heap = new EventHeap();
   private rng: Rng;
+  private instSeq = 0;
   private nodes = new Map<string, NodeRT>();
   private edges = new Map<string, EdgeRT>();
   private out = new Map<string, EdgeRT[]>();
@@ -341,7 +349,7 @@ export class Simulator {
     if (t === 'service' || t === 'gateway') {
       if (rt.instances.length === 0) {
         const n = Math.max(1, rt.num('instances'));
-        for (let i = 0; i < n; i++) rt.instances.push(new Instance(this.now));
+        for (let i = 0; i < n; i++) rt.instances.push(new Instance(this.now, this.instSeq++));
       } else if (!rt.p.asEnabled) {
         this.setInstanceCount(rt, Math.max(1, rt.num('instances')), true);
       }
@@ -377,7 +385,7 @@ export class Simulator {
   }
 
   private resizeServers(rt: NodeRT, n: number) {
-    while (rt.instances.length < n) rt.instances.push(new Instance(this.now));
+    while (rt.instances.length < n) rt.instances.push(new Instance(this.now, this.instSeq++));
     while (rt.instances.length > n) {
       const inst = rt.instances.pop()!;
       this.crash(rt, inst, 'conn_reset', true);
@@ -388,7 +396,7 @@ export class Simulator {
     const live = rt.instances.filter((i) => !i.draining);
     if (live.length < want) {
       for (let k = live.length; k < want; k++) {
-        const inst = new Instance(this.now);
+        const inst = new Instance(this.now, this.instSeq++);
         if (!instant) {
           inst.ready = false;
           this.at(coldStart, () => { inst.ready = true; });
@@ -461,8 +469,8 @@ export class Simulator {
     if (dt > 0) {
       rt.acc.busyInt += inst.busy * dt;
       rt.asBusy += inst.busy * dt;
-      if (rt.type === 'service') {
-        const c = inst.cpuActive * this.cpuSpeed(rt) * dt;
+      if (rt.type === 'service' && !this.cpuQuota(rt)) { // under a quota, cpuRun counts the work itself
+        const c = inst.cpuActive * dt;
         rt.acc.cpuInt += c;
         rt.asCpu += c;
       }
@@ -604,16 +612,42 @@ export class Simulator {
     if (inst.draining) this.maybeRemove(rt, inst);
   }
 
-  private cpuSlots(rt: NodeRT) { return Math.max(1, Math.floor(rt.num('cpuCores'))); }
-  private cpuSpeed(rt: NodeRT) { return Math.max(0.01, rt.num('cpuCores')) / this.cpuSlots(rt); }
+  // Whole cores are that many slots at full speed. A fractional limit (1.5 cores, 500m) works as
+  // containers do: threads still run at full speed, but the instance gets cores × 100 ms of CPU per
+  // 100 ms period; once that is used up it is throttled until the next period starts.
+  private cpuQuota(rt: NodeRT) { return !Number.isInteger(rt.num('cpuCores')); }
+  private cpuSlots(rt: NodeRT) { return Math.max(1, Math.ceil(rt.num('cpuCores'))); }
+
+  /** How long `work` ms of CPU takes from now, throttling included; books it against the quota. */
+  private throttled(rt: NodeRT, inst: Instance, work: number): number {
+    if (!(work > 1e-9)) return 0;
+    if (inst.quotaOff < 0) inst.quotaOff = this.rng.next() * CFS_PERIOD;
+    const limit = Math.max(0.01, rt.num('cpuCores')) * CFS_PERIOD;
+    const q = inst.quota;
+    let k = Math.floor((this.now + inst.quotaOff) / CFS_PERIOD);
+    for (const old of q.keys()) { if (old < k) q.delete(old); else break; }
+    let t = this.now, left = work;
+    for (;; k++) {
+      const start = k * CFS_PERIOD - inst.quotaOff;
+      if (t < start) t = start;
+      const used = q.get(k) ?? 0;
+      const run = Math.min(left, limit - used, start + CFS_PERIOD - t);
+      if (run <= 0) continue;
+      q.set(k, used + run);
+      t += run; left -= run;
+      if (left <= 1e-9) return t - this.now;
+    }
+  }
 
   private cpuRun(rt: NodeRT, inst: Instance, work: number, epoch: number, cb: () => void) {
     const go = () => {
       this.touch(rt, inst);
       inst.cpuActive++;
-      this.at(work / this.cpuSpeed(rt), () => {
+      const quota = this.cpuQuota(rt);
+      this.at(quota ? this.throttled(rt, inst, work) : work, () => {
         if (inst.epoch !== epoch) return;
         this.touch(rt, inst);
+        if (quota) { rt.acc.cpuInt += work; rt.asCpu += work; }
         inst.cpuActive--;
         const nx = inst.cpuQueue.shift();
         if (nx) nx();
@@ -666,7 +700,7 @@ export class Simulator {
         const mult = 1 + ((slow.f?.params.multiplier ?? 1) - 1) * slow.v;
         const S = sample(rt.dist('serviceTime'), this.rng) * mult * this.pathCost(rt, req.path);
         const f = rt.num('cpuFraction');
-        cpuWork = (S * f) / this.cpuSpeed(rt);
+        cpuWork = S * f;
         // I/O wait (+ GC pause) is a pure delay; the CPU part queues for a core
         this.at(S * (1 - f) + this.gcDelay(rt, inst), () => {
           if (inst.epoch !== epoch) return;
@@ -1123,6 +1157,7 @@ export class Simulator {
 
   private attempts(e: EdgeRT, target: NodeRT, callerInst: Instance | null, req: Req, done: Done) {
     let attempt = 0;
+    let cbGen = 0;
     const maxA = Math.max(1, Math.round(e.num('maxAttempts')));
     const tryOnce = () => {
       attempt++;
@@ -1131,6 +1166,7 @@ export class Simulator {
         else done(false, 'circuit_open');
         return;
       }
+      cbGen = e.cbGen;
       e.acc.calls++;
       this.sys.attempts++;
       if (attempt > 1) e.acc.retries++;
@@ -1140,35 +1176,39 @@ export class Simulator {
         const pool = this.poolFor(e, callerInst!, target);
         this.acquire(e, pool, (ok, cause) => {
           if (!ok) {
-            if (e.cbState === 2) e.cbHalfInflight--;
+            this.cbRecord(e, false, cbGen); // no connection is a failed call too
             retryOrFail(cause ?? 'pool_timeout');
             return;
           }
-          invoke(() => this.releaseConn(e, pool));
+          invoke(() => this.releaseConn(e, pool), () => this.dropConn(e, callerInst!, pool));
         });
       } else invoke();
     };
-    const invoke = (rel0?: () => void) => {
+    const invoke = (rel0?: () => void, drop?: () => () => void) => {
+      const gen = cbGen;
       let settled = false;
       let timerOff = false;
       let rel = rel0;
+      const freeConn = () => { const r = rel; rel = undefined; r?.(); };
       const finish = (ok: boolean, c?: string) => {
         if (settled) return;
         settled = true;
-        rel?.();
-        rel = undefined;
-        this.cbRecord(e, ok);
+        // the target is still working on a timed-out call; `rel` left set runs when it finishes
+        const mode = c === 'timeout' ? e.p.onTimeout : 'release';
+        if (mode === 'reconnect') rel = drop?.();
+        else if (mode !== 'hold') freeConn();
+        this.cbRecord(e, ok, gen);
         if (ok) done(true);
         else retryOrFail(c ?? 'error');
       };
       this.at(e.num('timeout'), () => { if (!timerOff) finish(false, 'timeout'); });
       const net = sample(e.p.network as Dist, this.rng);
       const r: Req = { ...req, callerInst };
-      if (target.type === 'cache') r.opDone = () => { if (settled) return; timerOff = true; rel?.(); rel = undefined; };
+      if (target.type === 'cache') r.opDone = () => { if (!settled) timerOff = true; freeConn(); };
       this.at(net / 2, () => {
         this.deliver(target, r, (ok, c) => {
           this.at(net / 2, () => {
-            if (settled) { target.acc.wasted++; return; }
+            if (settled) { target.acc.wasted++; freeConn(); return; }
             finish(ok, c);
           });
         });
@@ -1224,6 +1264,12 @@ export class Simulator {
         }
         pool.opened++;
         t.openConns++;
+        if (e.p.onTimeout === 'reconnect') {
+          pool.inUse++;
+          e.acc.poolWaits.push(0);
+          this.at(e.num('connectTime'), () => cb(true));
+          return;
+        }
       }
       pool.inUse++;
       e.acc.poolWaits.push(0);
@@ -1262,12 +1308,41 @@ export class Simulator {
     }
   }
 
+  /** Closes a connection whose call timed out and frees its place in the pool. The database keeps the old
+   *  connection until its query ends: call the returned function then. */
+  private dropConn(e: EdgeRT, inst: Instance, pool: ConnPool): () => void {
+    if (e.pools.get(inst) !== pool) return () => {}; // the instance is gone and its connections with it
+    pool.inUse = Math.max(0, pool.inUse - 1);
+    pool.opened = Math.max(0, pool.opened - 1);
+    this.openForWaiter(e, inst, pool);
+    return () => {
+      pool.target.openConns = Math.max(0, pool.target.openConns - 1);
+      this.openForWaiter(e, inst, pool);
+    };
+  }
+
+  /** Opens a connection for the next caller waiting on the pool, if both pool and database have room. */
+  private openForWaiter(e: EdgeRT, inst: Instance, pool: ConnPool) {
+    const t = pool.target;
+    if (e.pools.get(inst) !== pool || pool.inUse >= pool.size) return;
+    if (t.type === 'database' && t.openConns >= t.num('maxConnections')) return;
+    let w = pool.waiters.shift();
+    while (w && w.done) w = pool.waiters.shift();
+    if (!w) return;
+    w.done = true;
+    if (pool.inUse >= pool.opened) { pool.opened++; t.openConns++; }
+    pool.inUse++;
+    e.acc.poolWaits.push(this.now - w.t);
+    const cb = w.cb;
+    this.at(e.num('connectTime'), () => cb(true));
+  }
+
   // ------------------------------------------------------------ circuit breaker
   private cbAllow(e: EdgeRT): boolean {
     if (!e.p.cbEnabled) { e.cbState = 0; return true; }
     if (e.cbState === 1) {
       if (this.now - e.cbOpenedAt >= e.num('cbOpen') * 1000) {
-        e.cbState = 2; e.cbHalfInflight = 0; e.cbHalfOk = 0;
+        e.cbState = 2; e.cbGen++; e.cbHalfInflight = 0; e.cbHalfOk = 0;
         this.log('info', L(`熔断半开：${this.edgeName(e)} 放行探测请求`, `Circuit half-open: ${this.edgeName(e)} letting probe requests through`), undefined, e.cfg.id, 'cb_half');
       } else return false;
     }
@@ -1278,13 +1353,13 @@ export class Simulator {
     return true;
   }
 
-  private cbRecord(e: EdgeRT, ok: boolean) {
-    if (!e.p.cbEnabled) return;
+  private cbRecord(e: EdgeRT, ok: boolean, gen: number) {
+    if (!e.p.cbEnabled || gen !== e.cbGen) return; // a late result from before the last state change
     if (e.cbState === 2) {
       e.cbHalfInflight = Math.max(0, e.cbHalfInflight - 1);
       if (!ok) this.cbOpen(e);
       else if (++e.cbHalfOk >= 5) {
-        e.cbState = 0; e.cbBuckets = [];
+        e.cbState = 0; e.cbGen++; e.cbBuckets = [];
         this.log('info', L(`熔断关闭：${this.edgeName(e)} 恢复正常`, `Circuit closed: ${this.edgeName(e)} back to normal`), undefined, e.cfg.id, 'cb_close');
       }
       return;
@@ -1304,6 +1379,7 @@ export class Simulator {
 
   private cbOpen(e: EdgeRT) {
     e.cbState = 1;
+    e.cbGen++;
     e.cbOpenedAt = this.now;
     this.log('warn', L(
       `熔断打开：${this.edgeName(e)}，${e.num('cbOpen')}s 内直接${e.p.cbFallback === 'success' ? '降级' : '失败'}`,
@@ -1357,7 +1433,7 @@ export class Simulator {
       let util = 0, cpu = 0;
       if (rt.type === 'service' || rt.type === 'gateway') {
         util = ready > 0 ? a.busyInt / (this.workers(rt) * ready * 1000) : (busy > 0 ? 1 : 0);
-        if (rt.type === 'service') cpu = ready > 0 ? a.cpuInt / (rt.num('cpuCores') * ready * 1000) : 0;
+        if (rt.type === 'service') cpu = ready > 0 ? Math.min(1, a.cpuInt / (rt.num('cpuCores') * ready * 1000)) : 0;
       } else if (rt.type === 'cache') {
         util = a.busyInt / (Math.max(1, rt.instances.length) * 1000);
         // hottest shard matters more than the average

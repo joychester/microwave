@@ -152,7 +152,7 @@ export const NODE_SPECS: Record<NodeType, NodeTypeSpec> = {
       { key: 'queueTimeout', label: L('排队超时丢弃', 'Queue timeout (shed)'), kind: 'ms', default: 0, min: 0, max: 60000, group: 'capacity', help: L('排队超过此时间直接丢弃（load shedding），0 表示不启用', 'Drop requests that waited longer than this (load shedding). 0 disables it') },
       { key: 'serviceTime', label: L('本地处理时间', 'Local processing time'), kind: 'dist', default: ln(10, 60), group: 'processing', help: L('不含下游调用的耗时', 'Excludes time spent in downstream calls') },
       { key: 'pathCost', label: L('按路径的处理时间倍数', 'Processing time by path'), kind: 'text', default: '', group: 'processing', help: L('不同请求路径的处理时间是上面的几倍，比如 /search:6,/orders:1：搜索请求的处理时间是 6 倍。按最长前缀匹配，没匹配上的按 1 倍。留空表示所有路径一样', 'How many times the time above each request path takes, e.g. /search:6,/orders:1 makes search requests take 6 times as long. The longest matching prefix wins; unmatched paths take 1×. Leave empty for the same on every path') },
-      { key: 'cpuCores', label: L('每实例 CPU 核数', 'CPU cores per instance'), kind: 'number', default: 2, min: 0.25, max: 64, step: 0.25, group: 'processing' },
+      { key: 'cpuCores', label: L('每实例 CPU 核数', 'CPU cores per instance'), kind: 'number', default: 2, min: 0.25, max: 64, step: 0.25, group: 'processing', help: L('小数按容器 CPU 限额计算：每 100ms 只给这么多 CPU 时间，用完就停到下个周期（限流）', 'Fractions act as a container CPU limit: this much CPU time per 100 ms, then throttled until the next period') },
       { key: 'cpuFraction', label: L('CPU 占处理时间比例', 'CPU share of processing'), kind: 'ratio', default: 0.7, min: 0, max: 1, step: 0.05, group: 'processing', help: L('其余时间在等待 I/O。CPU 不够时计算部分要排队等核', 'The rest is I/O wait. When cores run out, the CPU part queues for a core') },
       { key: 'holdWorker', label: L('调用下游时占用线程', 'Hold thread during calls'), kind: 'bool', default: true, group: 'processing', help: L('同步阻塞模型：下游变慢会耗尽本服务线程池，故障向上游传播', 'Blocking model: a slow dependency exhausts this thread pool and the failure spreads upstream') },
       { key: 'errorRate', label: L('自身错误率', 'Own error rate'), kind: 'ratio', default: 0, min: 0, max: 1, step: 0.001, group: 'processing' },
@@ -287,6 +287,10 @@ export const EDGE_SPECS: ParamSpec[] = [
   ], showIf: (p) => !!p.cbEnabled },
   { key: 'poolSize', label: L('每实例连接池大小', 'Pool size per instance'), kind: 'int', default: 20, min: 0, max: 10000, group: 'pool', help: L('仅对数据库 / 缓存目标生效；缓存回源到数据库时，按调用缓存的那个服务实例计；0 表示不限', 'Only for database and cache targets; for a cache fetching from its database, counted per calling service instance; 0 means unlimited') },
   { key: 'poolTimeout', label: L('获取连接超时', 'Acquire timeout'), kind: 'ms', default: 1000, min: 1, max: 60000, group: 'pool' },
+  { key: 'onTimeout', label: L('调用超时后，连接怎么办', 'After a call times out, its connection is'), kind: 'enum', default: 'release', group: 'pool', options: [
+    { value: 'release', label: L('立即归还', 'Returned') }, { value: 'hold', label: L('占住到查询结束', 'Held to query end') }, { value: 'reconnect', label: L('断开重连', 'Reopened') },
+  ], help: L('超时后数据库往往还在执行那条查询。立即归还：最乐观，连接马上给别人用。占住：连接要等查询真正结束才能再用，数据库一慢，连接池很快被占满。断开重连：马上换一条新连接，但旧连接在数据库那边要到查询结束才释放，连接数会上涨，可能撞到上限', 'After a timeout the database is often still running the query. Returned: the optimistic case, the connection is reused immediately. Held: it is usable again only when the query really ends, so a slow database soon drains the pool. Reopened: a new connection replaces it at once, but the old one stays open on the database until its query ends, so the connection count climbs and may hit the limit'), showIf: (p) => Number(p.poolSize) > 0 },
+  { key: 'connectTime', label: L('建立连接耗时', 'Time to open a connection'), kind: 'ms', default: 20, min: 0, max: 10000, group: 'pool', showIf: (p) => Number(p.poolSize) > 0 && p.onTimeout === 'reconnect' },
 ];
 
 export function defaultParams(specs: ParamSpec[]): Params {
