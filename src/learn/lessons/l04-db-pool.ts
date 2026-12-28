@@ -1,10 +1,11 @@
 // Lesson 4: databases and connection pools. A service with idle CPU is slow because its threads wait
-// for database connections; size the pool with Little's law; a bigger pool adds nothing; and when the
-// database slows down, a small pool is what keeps it working.
+// for database connections; size the pool with Little's law; a bigger pool adds nothing; when the
+// database slows down, a small pool is what keeps it working; and that only holds while a connection
+// stays taken for as long as its query runs, which a call timeout can break.
 import { blankTopology, newEdge, newNode } from '../../engine/presets';
 import { L, type Lang, type Topology } from '../../engine/types';
 import { fmtAvail, fmtLatency, fmtPct } from '../../ui/format';
-import type { BarGroup, Lesson, LessonCtx, Measure, PredictOption } from '../types';
+import type { BarGroup, Lesson, LessonCtx, Measure, PredictOption, Step } from '../types';
 import { edgeBetween, firstOfType, mainService, reveal, trafficRate } from '../helpers';
 
 const LOAD = 300; // 100/s per instance
@@ -14,12 +15,26 @@ const FIX = 10;
 const BIG = 100;
 const SLOW = 2; // queries twice as slow: the database runs at its limit
 
+const SHORT = 100; // ms: a call timeout below what a query takes on the slowed database
+
+/** What happens to a connection after its call times out, in the order the lesson tries them. */
+const MODES = [
+  { value: 'release', label: L('立即归还', 'Returned') },
+  { value: 'hold', label: L('占住到查询结束', 'Held to query end') },
+  { value: 'reconnect', label: L('断开重连', 'Reopened') },
+];
+
+const CANCEL = { value: 'cancel', label: L('取消查询', 'Query cancelled') };
+
 const ln = (median: number, p99: number) => ({ dist: 'lognormal' as const, median, p99 });
 
 const rps = trafficRate;
 const db = (c: LessonCtx) => firstOfType(c, 'database');
 const dbEdge = (c: LessonCtx) => edgeBetween(c, mainService(c), db(c));
 const pool = (c: LessonCtx) => Number(dbEdge(c)?.params.poolSize ?? 20);
+const timeout = (c: LessonCtx) => Number(dbEdge(c)?.params.timeout ?? 0);
+const onTimeout = (c: LessonCtx) => String(dbEdge(c)?.params.onTimeout ?? 'release');
+const mode = (c: LessonCtx) => MODES.findIndex((o) => o.value === onTimeout(c));
 const m = (c: LessonCtx, k: string): Measure | undefined => c.meas[k];
 const x = (v: number) => `${v >= 10 ? v.toFixed(0) : v.toFixed(1)}×`;
 
@@ -29,12 +44,13 @@ const slowFault = (c: LessonCtx) => {
 };
 const slowAtTwo = (c: LessonCtx) => slowFault(c)?.params.multiplier === SLOW;
 
-/** Point at the pool field, selecting the service → database connection first. */
-function pointAtPool(c: LessonCtx, target: number): string | null {
+/** Point at a field of the service → database connection, selecting the connection first. */
+function pointAtEdge(c: LessonCtx, param: string): string | null {
   const e = dbEdge(c);
-  if (!e || pool(c) === target) return null;
-  return c.selection?.kind === 'edge' && c.selection.id === e.id ? '.inspector [data-param="poolSize"]' : `.fe-label[data-edge="${e.id}"]`;
+  if (!e) return null;
+  return c.selection?.kind === 'edge' && c.selection.id === e.id ? `.inspector [data-param="${param}"]` : `.fe-label[data-edge="${e.id}"]`;
 }
+const pointAtPool = (c: LessonCtx, target: number) => (pool(c) === target ? null : pointAtEdge(c, 'poolSize'));
 function pointAtDbFault(c: LessonCtx): string | null {
   const d = db(c);
   if (!d) return null;
@@ -67,6 +83,16 @@ const INCIDENT_OPTIONS: PredictOption[] = [
   { label: L(`连接池 ${FIX} 扛得更好`, `Pool ${FIX} copes better`), range: [0.15, Infinity] },
 ];
 
+const MODE_OPTIONS: PredictOption[] = [
+  // the measured value is the index in MODES of the one that kept most requests working
+  ...MODES.map((o, i) => ({ label: o.label, range: [i, i + 1] as [number, number] })),
+  { label: L('都差不多', 'All about the same'), range: [MODES.length, MODES.length + 1] },
+];
+function bestMode(c: LessonCtx): number {
+  const v = MODES.map((_, i) => m(c, `t${i}`)?.avail ?? 0);
+  return Math.max(...v) - Math.min(...v) < 0.1 ? MODES.length : v.indexOf(Math.max(...v));
+}
+
 function make(lang: Lang): Topology {
   const topo = blankTopology(lang);
   topo.name = L('第 4 课：数据库与连接池', 'Lesson 4: databases and connection pools')[lang];
@@ -85,7 +111,7 @@ function make(lang: Lang): Topology {
   return topo;
 }
 
-function bars(c: LessonCtx): BarGroup[] {
+function bars(c: LessonCtx, step: Step): BarGroup[] {
   const groups: BarGroup[] = [];
   const b = m(c, 'base'), f = m(c, 'fix'), g = m(c, 'big');
   const p95Row = (mm: Measure, size: number) => ({ label: L(`连接池 ${size}`, `Pool ${size}`), value: mm.p95, text: fmtLatency(mm.p95), bad: mm.avail < 0.99 });
@@ -101,16 +127,23 @@ function bars(c: LessonCtx): BarGroup[] {
       { label: L(`连接池 ${FIX}`, `Pool ${FIX}`), value: lo.avail, text: fmtAvail(lo.avail), bad: lo.avail < 0.5 },
     ],
   });
-  // while working through the lesson, show only the latest comparison; at the end, all of them
-  return hi && lo ? groups : groups.slice(-1);
+  const tried = [...MODES, CANCEL].flatMap((o, i) => { const t = m(c, i < MODES.length ? `t${i}` : 'cancel'); return t ? [{ label: o.label, avail: t.avail }] : []; });
+  if (lo && tried.length) groups.push({
+    title: L(`数据库变慢时，调用超时从 500ms 改成 ${SHORT}ms`, `Slow database: call timeout cut from 500ms to ${SHORT}ms`),
+    max: 1,
+    rows: [{ label: L('超时 500ms', '500ms timeout'), avail: lo.avail }, ...tried]
+      .map((r) => ({ label: r.label, value: r.avail, text: fmtAvail(r.avail), bad: r.avail < 0.5 })),
+  });
+  // while working through the lesson, show only the latest comparison; in the wrap-up, all of them
+  return step.id === 'done' ? groups : groups.slice(-1);
 }
 
 export const lesson04: Lesson = {
   id: 'l04-db-pool',
   num: 4,
   title: L('数据库与连接池', 'Databases and connection pools'),
-  summary: L('服务 CPU 很闲，却因为等数据库连接而又慢又报错。用利特尔定律定连接池大小，再看看为什么连接池不是越大越好。', 'A service with idle CPU is slow and failing because it waits for database connections. Size the pool with Little\'s law, then see why a bigger pool isn\'t better.'),
-  minutes: 10,
+  summary: L('服务 CPU 很闲，却因为等数据库连接而又慢又报错。用利特尔定律定连接池大小，再看看为什么连接池不是越大越好、调用超时后连接该怎么处理。', 'A service with idle CPU is slow and failing because it waits for database connections. Size the pool with Little\'s law, then see why a bigger pool isn\'t better and what to do with a connection after its call times out.'),
+  minutes: 15,
   challenge: 'db-relief',
   speed: 5,
   make,
@@ -270,12 +303,110 @@ export const lesson04: Lesson = {
       },
     },
     {
+      id: 'predict-timeout',
+      kind: 'predict',
+      title: L('把超时改短会怎样', 'What if the timeout is shorter'),
+      body: L(
+        `数据库还在变慢。有人提议："既然查询慢，就把超时从 500ms 改成 ${SHORT}ms，早点放弃，别让请求干等。"\n\n可是服务放弃以后，**数据库并不知道，那条查询还在执行**。它占用的那个连接怎么办？有三种处理方式：\n\n• **立即归还**：连接马上给下一个请求用。\n• **占住到查询结束**：查询真正执行完，连接才能再用。\n• **断开重连**：扔掉旧连接，马上建一个新的。\n\n超时改短以后，哪种方式能让最多的请求成功？`,
+        `The database is still slow. Someone suggests: "Queries are slow, so cut the timeout from 500ms to ${SHORT}ms. Give up early instead of keeping requests waiting."\n\nBut when the service gives up, **the database doesn't know, and the query keeps running**. What happens to the connection it was using? There are three ways to handle it:\n\n• **Returned**: the next request uses the connection at once.\n• **Held to query end**: the connection is usable again only when the query has really finished.\n• **Reopened**: drop the old connection and open a new one right away.\n\nWith the shorter timeout, which one lets the most requests succeed?`,
+      ),
+      options: MODE_OPTIONS,
+    },
+    {
+      id: 'timeout',
+      kind: 'do',
+      title: L('试三种处理方式', 'Try all three'),
+      body: (c) => {
+        const next = MODES.findIndex((_, i) => !m(c, `t${i}`));
+        const n = next < 0 ? MODES.length : next;
+        return {
+          zh: `故障不要结束，连接池保持 ${FIX}。点击微服务和 Postgres 之间那条连线上的标签，先把"超时"改成 ${SHORT}，再到"连接池"分组里依次试"调用超时后，连接怎么办"的三个选项，每个观察 20 秒。${next < 0 ? '三种都测完了。' : `\n\n现在请选"${MODES[next].label.zh}"（已完成 ${n} / ${MODES.length}）。`}`,
+          en: `Leave the fault on and the pool at ${FIX}. Click the label on the line between the service and Postgres, set Timeout to ${SHORT}, then under Connection pool try the three choices of "After a call times out, its connection is" in turn, watching 20 seconds each. ${next < 0 ? 'All three are measured.' : `\n\nChoose "${MODES[next].label.en}" now (${n} of ${MODES.length} done).`}`,
+        };
+      },
+      highlight: (c) => {
+        if (!slowAtTwo(c)) return pointAtDbFault(c);
+        if (pool(c) !== FIX) return pointAtPool(c, FIX);
+        if (timeout(c) !== SHORT) return pointAtEdge(c, 'timeout');
+        const next = MODES.findIndex((_, i) => !m(c, `t${i}`));
+        if (next >= 0 && mode(c) !== next) return pointAtEdge(c, 'onTimeout');
+        return c.running ? null : '[data-learn="run"]';
+      },
+      check: (c) => rps(c) === LOAD && slowAtTwo(c) && pool(c) === FIX && timeout(c) === SHORT,
+      sweep: { values: MODES.map((_, i) => i), key: 't', value: mode },
+      hold: 20,
+      // time for the queries piled up under the previous choice to drain
+      settle: 8,
+      feedback: (c) => {
+        const t = MODES.map((_, i) => m(c, `t${i}`)), lo = m(c, `q${FIX}`);
+        if (t.some((v) => !v) || !lo) return L('', '');
+        const rv = reveal(c, 'predict-timeout', bestMode(c), MODE_OPTIONS);
+        const row = (lang: Lang) => MODES.map((o, i) => `${o.label[lang]} ${fmtAvail(t[i]!.avail)}`).join(lang === 'zh' ? '，' : ', ');
+        return {
+          zh: `可用性：${row('zh')}。超时还是 500ms 的时候是 ${fmtAvail(lo.avail)}。${rv.zh}`,
+          en: `Availability: ${row('en')}. With the 500ms timeout it was ${fmtAvail(lo.avail)}. ${rv.en}`,
+        };
+      },
+    },
+    {
+      id: 'why-timeout',
+      kind: 'read',
+      title: L('超时让阀门漏了', 'The timeout made the valve leak'),
+      body: (c) => {
+        const d = db(c), rel = m(c, 't0'), hold = m(c, 't1'), re = m(c, 't2');
+        const lat = (mm?: Measure) => (mm && d ? mm.nodes[d.id]?.lat ?? 0 : 0);
+        const conns = re && d ? Math.round(re.nodes[d.id]?.conns ?? 0) : 0;
+        const got = lat(rel) > 0 && lat(hold) > 0;
+        return {
+          zh: `连接池能当阀门，靠的是**一个连接同时只对应一条正在执行的查询**。\n\n• **立即归还**：旧查询还在跑，连接已经给了别人，新查询又进去了。连接数看着还是 30，数据库里的查询却越积越多${got ? `，每条平均要 ${fmtLatency(lat(rel))}，远超 ${SHORT}ms` : ''}，于是几乎全部超时。\n• **断开重连**：旧连接要到查询结束才真正关闭，新连接又马上补上${conns > 30 ? `，数据库上平均有 ${conns} 个连接，超过了 3 × ${FIX} = 30` : ''}。阀门同样漏了，只是建新连接要花点时间，漏得慢一些。\n• **占住到查询结束**：数据库里最多 30 条查询${got ? `，每条平均 ${fmtLatency(lat(hold))}` : ''}，阀门没有漏，所以保住的请求最多。代价是连接更快被占满，新请求在服务这一侧排队或被拒绝。\n\n**但三种都不如不改超时**。查询在变慢的数据库上，连排队本来就要 100ms 左右，${SHORT}ms 的超时让很多快要完成的查询白做了。\n\n实际工作中：\n\n• 真实的驱动和连接池多半是"占住"或"断开重连"，取决于用的是哪种超时，值得查一下自己用的是哪种。"立即归还"是简化的假设，这里用它看阀门完全失效的样子。\n\n问题的根子是服务放弃了，数据库却不知道。那如果告诉它呢？下一步试试。`,
+          en: `The pool works as a valve because **each connection stands for one query that is still running**.\n\n• **Returned**: the old query is still running, but its connection already went to someone else, so another query gets in. The connection count still reads 30 while queries pile up inside the database${got ? `, averaging ${fmtLatency(lat(rel))} each, far past ${SHORT}ms` : ''}, so almost everything times out.\n• **Reopened**: the old connection only closes for good when its query ends, and a new one takes its place at once${conns > 30 ? `: the database had ${conns} connections on average, more than 3 × ${FIX} = 30` : ''}. The valve leaks here too, only more slowly, because opening a connection takes a moment.\n• **Held to query end**: at most 30 queries are in the database${got ? `, averaging ${fmtLatency(lat(hold))} each` : ''}. The valve holds, so the most requests succeed. The price is that the pool fills up sooner, and new requests wait or are turned away on the service side.\n\n**But none of the three beats leaving the timeout alone**. On the slowed database a query takes about 100ms anyway, queueing included, so a ${SHORT}ms timeout throws away many queries that were nearly done.\n\nIn real systems:\n\n• Most real drivers and pools either hold or reopen, depending on which kind of timeout you use; it is worth checking which one yours does. "Returned" is a simplification, used here to show the valve failing completely.\n\nThe root of it is that the service gave up and the database doesn't know. So what if you tell it? Try that next.`,
+        };
+      },
+    },
+    {
+      id: 'cancel',
+      kind: 'do',
+      title: L('让数据库也停下来', 'Make the database stop too'),
+      body: L(
+        `故障、连接池 ${FIX}、超时 ${SHORT}ms 都不变，把"调用超时后，连接怎么办"改成"取消查询"，观察 20 秒。\n\n现在服务一超时，就会通知数据库：还在排队的查询直接撤掉，正在执行的马上停下，然后连接才归还。`,
+        `Keep the fault, the pool of ${FIX} and the ${SHORT}ms timeout, set "After a call times out, its connection is" to "Query cancelled", and watch for 20 seconds.\n\nNow a timeout also tells the database: a query still waiting in line is dropped, one already running stops at once, and only then is the connection returned.`,
+      ),
+      highlight: (c) => {
+        if (!slowAtTwo(c)) return pointAtDbFault(c);
+        if (pool(c) !== FIX) return pointAtPool(c, FIX);
+        if (timeout(c) !== SHORT) return pointAtEdge(c, 'timeout');
+        if (onTimeout(c) !== CANCEL.value) return pointAtEdge(c, 'onTimeout');
+        return c.running ? null : '[data-learn="run"]';
+      },
+      check: (c) => rps(c) === LOAD && slowAtTwo(c) && pool(c) === FIX && timeout(c) === SHORT && onTimeout(c) === CANCEL.value,
+      hold: 20,
+      settle: 8,
+      measure: 'cancel',
+      feedback: (c) => {
+        const k = m(c, 'cancel'), hold = m(c, 't1'), lo = m(c, `q${FIX}`);
+        if (!k || !hold || !lo) return L('', '');
+        return {
+          zh: `可用性 ${fmtAvail(k.avail)}，同样是 ${SHORT}ms 超时，占住到查询结束只有 ${fmtAvail(hold.avail)}。**数据库不再做没人要的查询，省下来的时间都给了还有人等的请求**。\n\n和不改超时相比：可用性 ${fmtAvail(k.avail)} 对 ${fmtAvail(lo.avail)}，p95 ${fmtLatency(k.p95)} 对 ${fmtLatency(lo.p95)}。所以短超时不是不能用，而是**要和取消查询一起用**：多放弃一些慢查询，换来用户不用久等。`,
+          en: `Availability ${fmtAvail(k.avail)}; with the same ${SHORT}ms timeout, holding the connection gave only ${fmtAvail(hold.avail)}. **The database no longer works on queries nobody wants, and the time saved goes to requests someone is still waiting for**.\n\nAgainst leaving the timeout alone: availability ${fmtAvail(k.avail)} vs ${fmtAvail(lo.avail)}, p95 ${fmtLatency(k.p95)} vs ${fmtLatency(lo.p95)}. So a short timeout can work, **as long as it cancels the query too**: you give up on a few more slow queries, and users don't wait long.`,
+        };
+      },
+    },
+    {
+      id: 'cancel-real',
+      kind: 'read',
+      title: L('实际工作中怎么做', 'Doing this for real'),
+      body: L(
+        '取消查询一般有两种做法：\n\n• **数据库自己计时**：设语句超时（例如 PostgreSQL 的 statement_timeout，MySQL 对 SELECT 有 max_execution_time），比服务的超时略短。服务就算崩溃了，数据库也会按时停下。\n• **服务通知数据库**：驱动在超时后发一个取消请求（例如 JDBC 的 setQueryTimeout）。\n\n两点提醒：\n\n• 只设网络层的超时（例如 JDBC 的 socketTimeout）通常只会断开连接，**查询还在数据库里跑**，也就是刚才的"断开重连"。\n• 工作台把取消当成马上生效。真实的写操作取消后还要回滚，会多花一点时间。',
+        'There are two common ways to cancel a query:\n\n• **The database keeps the time**: set a statement timeout (PostgreSQL\'s statement_timeout, or max_execution_time for SELECTs in MySQL) slightly shorter than the service\'s. The database stops on time even if the service has crashed.\n• **The service tells the database**: the driver sends a cancel request after its timeout (such as JDBC\'s setQueryTimeout).\n\nTwo cautions:\n\n• A network-level timeout on its own (such as JDBC\'s socketTimeout) usually just drops the connection while **the query keeps running in the database**: the "Reopened" case you just saw.\n• The workbench treats cancelling as immediate. A real write also has to roll back, which takes a little longer.',
+      ),
+    },
+    {
       id: 'done',
       kind: 'read',
       title: L('小结', 'Wrap-up'),
       body: L(
-        '记住三点：\n\n• **CPU 很闲却很慢时，看线程和连接**：请求可能都在等数据库连接。\n• **连接池大小 ≈ 每秒查询数 × 每次查询时间，再留几倍余量**（利特尔定律）。\n• **连接池不是越大越好。**数据库变慢时，小一点的连接池能限制涌进数据库的查询，让它继续做有用的事；所有实例的连接加起来，要在数据库扛得住的范围内。\n\n退出课程前，可以在 Postgres 的"慢查询"那里点"结束"，看看系统怎么恢复。',
-        'Three things to remember:\n\n• **When CPU is idle but requests are slow, look at threads and connections**: requests may all be waiting for a database connection.\n• **Pool size ≈ queries per second × time per query, plus a few times headroom** (Little\'s law).\n• **A bigger pool isn\'t better.** When the database slows down, a smaller pool limits how many queries flood in, so it keeps doing useful work; and the connections of all instances together must stay within what the database can take.\n\nBefore leaving, you can press End on Slow queries for Postgres and watch the system recover.',
+        '记住四点：\n\n• **CPU 很闲却很慢时，看线程和连接**：请求可能都在等数据库连接。\n• **连接池大小 ≈ 每秒查询数 × 每次查询时间，再留几倍余量**（利特尔定律）。\n• **连接池不是越大越好。**数据库变慢时，小一点的连接池能限制涌进数据库的查询，让它继续做有用的事；所有实例的连接加起来，要在数据库扛得住的范围内。\n• **服务超时了，数据库里的查询不会自动停**。出故障时别急着把超时改短；要改，就让数据库同时取消查询。\n\n还想试的话：保持取消查询，把连接池改回 100，和前面几乎全部失败的那次比一比。退出课程前，也可以在 Postgres 的"慢查询"那里点"结束"，看看系统怎么恢复。',
+        'Four things to remember:\n\n• **When CPU is idle but requests are slow, look at threads and connections**: requests may all be waiting for a database connection.\n• **Pool size ≈ queries per second × time per query, plus a few times headroom** (Little\'s law).\n• **A bigger pool isn\'t better.** When the database slows down, a smaller pool limits how many queries flood in, so it keeps doing useful work; and the connections of all instances together must stay within what the database can take.\n• **When the service times out, the query in the database doesn\'t stop by itself.** Don\'t rush to shorten the timeout during an incident; if you do, have the database cancel the query as well.\n\nOne more thing to try: keep cancelling on, set the pool back to 100, and compare with the time nearly everything failed. Before leaving, you can also press End on Slow queries for Postgres and watch the system recover.',
       ),
     },
   ],

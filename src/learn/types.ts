@@ -129,7 +129,7 @@ export interface Lesson {
   /** Points for the lesson's live chart (x = traffic, y = average latency), once there are any. */
   curve?: (c: LessonCtx) => CurvePoint[];
   /** Side-by-side comparisons of measured setups (e.g. p95 per configuration), once there are any. */
-  bars?: (c: LessonCtx) => BarGroup[];
+  bars?: (c: LessonCtx, step: Step) => BarGroup[];
 }
 
 export interface CurvePoint { x: number; y: number; cpu: number }

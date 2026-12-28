@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { LESSONS, PLANNED, lessonById } from '../learn/lessons';
 import { dyn, type BarGroup, type CurvePoint, type Step } from '../learn/types';
 import type { Text } from '../engine/types';
@@ -224,6 +224,9 @@ export function LessonGuide() {
   useStore((s) => s.latest);
   useStore((s) => s.topology);
   const running = useStore((s) => s.running);
+  // a new step starts at its top, not where the last one was scrolled to
+  const card = useRef<HTMLElement>(null);
+  useEffect(() => { if (card.current) card.current.scrollTop = 0; }, [l.lessonId, l.step, l.review]);
   const lesson = lessonById(l.lessonId);
   if (!l.active || !lesson) return null;
   const step = lesson.steps[l.step];
@@ -231,7 +234,7 @@ export function LessonGuide() {
   const tx = (v: Text) => v[lang];
   const last = l.step === lesson.steps.length - 1;
   const curve = lesson.curve ? lesson.curve(c) : [];
-  const bars = lesson.bars ? lesson.bars(c).filter((g) => g.rows.length >= 2) : [];
+  const bars = lesson.bars ? lesson.bars(c, step).filter((g) => g.rows.length >= 2) : [];
   const challenge = lesson.challenge ? LEVELS.find((v) => v.id === lesson.challenge) : undefined;
   const back = l.returnLevel ? LEVELS.find((v) => v.id === l.returnLevel) : undefined;
   const head = t(`第 ${lesson.num} 课 · ${lesson.title.zh}`, `Lesson ${lesson.num} · ${lesson.title.en}`);
@@ -246,7 +249,7 @@ export function LessonGuide() {
   }
 
   return (
-    <section className="lg" aria-label={t('课程引导', 'Lesson guide')} aria-live="polite">
+    <section ref={card} className="lg" aria-label={t('课程引导', 'Lesson guide')} aria-live="polite">
       <header className="lg-head">
         <div className="lg-kicker">{head}</div>
         <button type="button" className="icon-btn" aria-label={t('收起', 'Collapse')} onClick={() => l.setCollapsed(true)}>

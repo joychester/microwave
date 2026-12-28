@@ -19,6 +19,8 @@ interface Req {
   pickInst?: () => Instance | null;
   callerInst?: Instance | null;
   opDone?: () => void; // cache: op finished; stop the caller's timeout clock (origin fetch has its own edge)
+  /** Lets the caller stop a query it no longer wants; the database fills in `stop` when the query arrives. */
+  cancel?: { stop?: () => void };
   /** A queue message that can never be processed (malformed, refers to something deleted…). */
   poison?: boolean;
 }
@@ -82,6 +84,8 @@ class Fifo<T> {
   /** Put a value back at the front (a message handed back after a rebalance). */
   unshift(v: T) { if (this.h > 0) this.a[--this.h] = v; else this.a.unshift(v); }
   get length() { return this.a.length - this.h; }
+  /** Take a value out from wherever it is waiting. */
+  remove(v: T) { const i = this.a.indexOf(v, this.h); if (i >= 0) this.a.splice(i, 1); }
   clear(): T[] { const rest = this.a.slice(this.h); this.a = []; this.h = 0; return rest; }
 }
 
@@ -206,6 +210,7 @@ export const CAUSE_LABELS: Record<string, Text> = {
   pool_timeout: L('连接池等待超时', 'Pool wait timeout'),
   too_many_connections: L('DB 连接数超限', 'DB connections exhausted'),
   conn_refused: L('连接被拒', 'Connection refused'),
+  cancelled: L('查询被取消', 'Query cancelled'),
   conn_reset: L('实例崩溃', 'Instance crashed'),
   no_instance: L('无可用实例', 'No healthy instance'),
   error: L('服务 5xx', 'Service 5xx'),
@@ -912,10 +917,12 @@ export class Simulator {
       this.at(1, () => done(false, 'db_failover'));
       return;
     }
-    this.submit(rt, server, {
+    let free: (() => void) | undefined; // set while the query is executing
+    const job: Job = {
       arrive: this.now,
       fail: (c) => done(false, c),
       run: (inst, release) => {
+        free = release;
         const lc = this.intensity(rt.cfg.id, 'lockContention');
         const alpha = rt.num('uslAlpha') * (1 - lc.v) + (lc.f?.params.alpha ?? 0) * lc.v;
         const beta = rt.num('uslBeta');
@@ -926,7 +933,15 @@ export class Simulator {
         const st = sample(rt.dist(isRead ? 'readTime' : 'writeTime'), this.rng) * usl * mult;
         this.at(st, () => { release(); done(true); });
       },
-    });
+    };
+    if (req.cancel) {
+      req.cancel.stop = () => {
+        if (free) free();
+        else server.queue.remove(job);
+        done(false, 'cancelled');
+      };
+    }
+    this.submit(rt, server, job);
   }
 
   // ------------------------------------------------------------ queue
@@ -1196,6 +1211,7 @@ export class Simulator {
         // the target is still working on a timed-out call; `rel` left set runs when it finishes
         const mode = c === 'timeout' ? e.p.onTimeout : 'release';
         if (mode === 'reconnect') rel = drop?.();
+        else if (mode === 'cancel') this.at(net / 2, () => cancel?.stop?.()); // held until the database confirms
         else if (mode !== 'hold') freeConn();
         this.cbRecord(e, ok, gen);
         if (ok) done(true);
@@ -1203,12 +1219,13 @@ export class Simulator {
       };
       this.at(e.num('timeout'), () => { if (!timerOff) finish(false, 'timeout'); });
       const net = sample(e.p.network as Dist, this.rng);
-      const r: Req = { ...req, callerInst };
+      const cancel: Req['cancel'] = rel0 && e.p.onTimeout === 'cancel' ? {} : undefined;
+      const r: Req = { ...req, callerInst, cancel };
       if (target.type === 'cache') r.opDone = () => { if (!settled) timerOff = true; freeConn(); };
       this.at(net / 2, () => {
         this.deliver(target, r, (ok, c) => {
           this.at(net / 2, () => {
-            if (settled) { target.acc.wasted++; freeConn(); return; }
+            if (settled) { if (c !== 'cancelled') target.acc.wasted++; freeConn(); return; }
             finish(ok, c);
           });
         });
