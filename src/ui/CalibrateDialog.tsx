@@ -76,6 +76,24 @@ function Dialog({ t }: { t: ReturnType<typeof useT> }) {
   } as Record<string, string>)[m] ?? m;
   const metricValue = (m: string, v: number) => (m === 'qps' ? `${fmtRate(v)}/s` : m === 'avg_ms' ? fmtLatency(v) : fmtPct(v));
 
+  // The median alone hides a single component that is far off, so name the worst row.
+  const verdict = (v: VerifyResult) => {
+    const off = v.lines.filter((x) => x.error > 0.2).sort((a, b) => b.error - a.error);
+    const w = off[0], what = w ? metricLabel(w.metric) : '';
+    const head = t(
+      `已应用。在测得的负载下仿真 ${v.seconds} 秒，误差中位数 ${fmtPct(v.medianError)}，最大 ${fmtPct(v.maxError)}。`,
+      `Applied. Simulated ${v.seconds} seconds at the measured load: median error ${fmtPct(v.medianError)}, max ${fmtPct(v.maxError)}. `,
+    );
+    if (v.medianError > 0.1) return head + t('误差偏大，先看下面误差最大的几项和上一步的提示。', 'The error is high; check the largest rows below and the notes from the previous step.');
+    if (w) {
+      return head + t(
+        `大部分已对上，但有 ${off.length} 项误差超过 20%，最大的是${w.nodeName}的${what}。先核对这些组件的测量值，再做假设推演。`,
+        `Most of it matches, but ${off.length === 1 ? '1 value is' : `${off.length} values are`} more than 20% off, the furthest being ${what} on ${w.nodeName}. Check those components\u2019 measurements before running what-ifs.`,
+      );
+    }
+    return head + t('基线已对上，可以开始做假设推演。', 'The baseline matches; what-if runs can start from here.');
+  };
+
   return (
     <div className="modal-scrim" onClick={close}>
       <div className="modal modal--wide cal" role="dialog" aria-modal="true" aria-label={t('用生产指标校准', 'Calibrate from production metrics')} onClick={(e) => e.stopPropagation()}>
@@ -185,10 +203,7 @@ function Dialog({ t }: { t: ReturnType<typeof useT> }) {
             {verify ? (
               <>
                 <p className="cal-lead">
-                  {t(
-                    `已应用。在测得的负载下仿真 ${verify.seconds} 秒，误差中位数 ${fmtPct(verify.medianError)}，最大 ${fmtPct(verify.maxError)}。${verify.medianError <= 0.1 ? '基线已对上，可以开始做假设推演。' : '误差偏大，先看下面误差最大的几项和上一步的提示。'}`,
-                    `Applied. Simulated ${verify.seconds} seconds at the measured load: median error ${fmtPct(verify.medianError)}, max ${fmtPct(verify.maxError)}. ${verify.medianError <= 0.1 ? 'The baseline matches; what-if runs can start from here.' : 'The error is high; check the largest rows below and the notes from the previous step.'}`,
-                  )}
+                  {verdict(verify)}
                 </p>
                 <div className="cap-table-wrap cal-table">
                   <table className="cap-table">

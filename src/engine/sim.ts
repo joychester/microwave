@@ -21,6 +21,8 @@ interface Req {
   opDone?: () => void; // cache: op finished; stop the caller's timeout clock (origin fetch has its own edge)
   /** Lets the caller stop a query it no longer wants; the database fills in `stop` when the query arrives. */
   cancel?: { stop?: () => void };
+  /** When the caller stops waiting, if the traffic source passes deadlines on (Infinity: no limit yet). */
+  deadline?: number;
   /** A queue message that can never be processed (malformed, refers to something deleted…). */
   poison?: boolean;
 }
@@ -199,6 +201,7 @@ class EdgeRT {
   num(k: string): number { return Number(this.p[k]); }
 }
 
+const CHECK_MS = 0.05; // CPU spent noticing that a request's deadline has passed
 const NON_RETRYABLE = new Set(['circuit_open', 'no_route', 'no_target']);
 
 export const CAUSE_LABELS: Record<string, Text> = {
@@ -211,6 +214,7 @@ export const CAUSE_LABELS: Record<string, Text> = {
   too_many_connections: L('DB 连接数超限', 'DB connections exhausted'),
   conn_refused: L('连接被拒', 'Connection refused'),
   cancelled: L('查询被取消', 'Query cancelled'),
+  deadline: L('已过截止时间，没有处理', 'Past its deadline, skipped'),
   conn_reset: L('实例崩溃', 'Instance crashed'),
   no_instance: L('无可用实例', 'No healthy instance'),
   error: L('服务 5xx', 'Service 5xx'),
@@ -644,8 +648,10 @@ export class Simulator {
     }
   }
 
-  private cpuRun(rt: NodeRT, inst: Instance, work: number, epoch: number, cb: () => void) {
+  /** `late`, asked when a core comes free: is the answer no longer wanted? Then only the check costs CPU. */
+  private cpuRun(rt: NodeRT, inst: Instance, work: number, epoch: number, cb: () => void, late?: () => boolean) {
     const go = () => {
+      if (late?.()) work = Math.min(work, CHECK_MS);
       this.touch(rt, inst);
       inst.cpuActive++;
       const quota = this.cpuQuota(rt);
@@ -700,6 +706,11 @@ export class Simulator {
       arrive: this.now,
       fail: (c) => done(false, c),
       run: (inst, release, epoch) => {
+        // The deadline is looked at when a thread picks the request up and again when it gets a core:
+        // those are the two lines it may have expired in.
+        let skipped = false;
+        const late = req.deadline === undefined ? undefined : () => (skipped = this.now >= req.deadline!);
+        if (late?.()) { this.at(0, () => { release(); done(false, 'deadline'); }); return; }
         tRun = this.now;
         const slow = this.intensity(rt.cfg.id, 'slow');
         const mult = 1 + ((slow.f?.params.multiplier ?? 1) - 1) * slow.v;
@@ -712,13 +723,14 @@ export class Simulator {
           tIo = this.now;
           this.cpuRun(rt, inst, S * f, epoch, () => {
             tCpu = this.now;
+            if (skipped) { cpuWork = Math.min(cpuWork, CHECK_MS); release(); done(false, 'deadline'); return; }
             if (req.poison) { release(); done(false, 'poison'); return; }
             const spike = this.intensity(rt.cfg.id, 'errorSpike');
             const er = rt.num('errorRate') * (1 - spike.v) + (spike.f?.params.rate ?? 0) * spike.v;
             if (this.rng.next() < er) { release(); done(false, 'error'); return; }
             if (!rt.p.holdWorker) release();
             this.runCalls(rt, inst, req, (ok, c) => { release(); done(ok, c); });
-          });
+          }, late);
         });
       },
     };
@@ -784,7 +796,7 @@ export class Simulator {
     const lat = sample(rt.dist('latency'), this.rng);
     this.at(lat, () => {
       const pick = target && (target.type === 'service' || target.type === 'gateway') ? () => this.lbPick(rt, target) : undefined;
-      this.callEdge(e, null, { path: req.path, pickInst: pick }, done);
+      this.callEdge(e, null, { path: req.path, pickInst: pick, deadline: req.deadline }, done);
     });
   }
 
@@ -1103,7 +1115,7 @@ export class Simulator {
       }
     };
     if (!e) { finish(false, 'no_target'); return; }
-    this.callEdge(e, null, { path }, finish);
+    this.callEdge(e, null, { path, deadline: rt.p.passDeadline ? Infinity : undefined }, finish);
   }
 
   // ------------------------------------------------------------ calls
@@ -1132,7 +1144,7 @@ export class Simulator {
         pending++;
         // a non-critical call that fails (or times out) is left out instead of failing the request
         const each: Done = e.p.degrade ? (ok) => { if (!ok) e.acc.degraded++; cb(true); } : cb;
-        launch.push(() => this.callMany(e, inst, { path: req.path }, Math.max(1, Math.round(e.num('callsPerRequest'))), each));
+        launch.push(() => this.callMany(e, inst, { path: req.path, deadline: req.deadline }, Math.max(1, Math.round(e.num('callsPerRequest'))), each));
       }
       if (pending === 0) { nextGroup(); return; }
       for (const l of launch) l();
@@ -1163,7 +1175,7 @@ export class Simulator {
     const target = this.nodes.get(e.cfg.to);
     if (!target) { done(false, 'no_target'); return; }
     if (e.p.async) {
-      this.attempts(e, target, callerInst, req, () => {});
+      this.attempts(e, target, callerInst, { ...req, deadline: undefined }, () => {}); // nobody waits for this one
       done(true);
       return;
     }
@@ -1174,7 +1186,9 @@ export class Simulator {
     let attempt = 0;
     let cbGen = 0;
     const maxA = Math.max(1, Math.round(e.num('maxAttempts')));
+    const late = () => req.deadline !== undefined && this.now >= req.deadline;
     const tryOnce = () => {
+      if (late()) { done(false, 'deadline'); return; }
       attempt++;
       if (!this.cbAllow(e)) {
         if (e.p.cbFallback === 'success') done(true);
@@ -1195,6 +1209,7 @@ export class Simulator {
             retryOrFail(cause ?? 'pool_timeout');
             return;
           }
+          if (late()) { this.releaseConn(e, pool); done(false, 'deadline'); return; }
           invoke(() => this.releaseConn(e, pool), () => this.dropConn(e, callerInst!, pool));
         });
       } else invoke();
@@ -1217,15 +1232,19 @@ export class Simulator {
         if (ok) done(true);
         else retryOrFail(c ?? 'error');
       };
-      this.at(e.num('timeout'), () => { if (!timerOff) finish(false, 'timeout'); });
+      // with a deadline to keep, a call gets its own timeout or the time left, whichever is shorter
+      const wait = Math.min(e.num('timeout'), (req.deadline ?? Infinity) - this.now);
+      this.at(wait, () => { if (!timerOff) finish(false, 'timeout'); });
       const net = sample(e.p.network as Dist, this.rng);
       const cancel: Req['cancel'] = rel0 && e.p.onTimeout === 'cancel' ? {} : undefined;
       const r: Req = { ...req, callerInst, cancel };
+      // a cache's timeout covers the lookup only; the fetch behind it has the request's own deadline
+      if (req.deadline !== undefined && target.type !== 'cache') r.deadline = this.now + wait;
       if (target.type === 'cache') r.opDone = () => { if (!settled) timerOff = true; freeConn(); };
       this.at(net / 2, () => {
         this.deliver(target, r, (ok, c) => {
           this.at(net / 2, () => {
-            if (settled) { if (c !== 'cancelled') target.acc.wasted++; freeConn(); return; }
+            if (settled) { if (c !== 'cancelled' && (ok || r.deadline === undefined)) target.acc.wasted++; freeConn(); return; }
             finish(ok, c);
           });
         });
@@ -1243,6 +1262,7 @@ export class Simulator {
         if (allowed) {
           let b = Math.min(e.num('backoffMax'), e.num('backoffBase') * Math.pow(2, attempt - 1));
           if (e.p.jitter) b = this.rng.next() * b;
+          if (req.deadline !== undefined && this.now + b >= req.deadline) { done(false, c); return; } // no time for another try
           this.at(b, tryOnce);
           return;
         }

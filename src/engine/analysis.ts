@@ -16,6 +16,12 @@ export interface NodeEstimate {
   utilKind: Text;
   cpu: number;
   latency: number; // mean response time ms incl. downstream
+  down?: number; // services: the part of latency spent waiting on calls
+  spread?: Spread; // services: how requests reach the instances
+  /** Mean response time leaving out every wait for a CPU core, here and downstream. Utilization, the
+   *  capacity limit and the plan are worked out from this one: the wait for a core grows with today's
+   *  load, and they must not depend on what traffic happens to be running. */
+  calm: number;
   note?: Text;
   // capacity planning
   plan?: { label: Text; param: string; current: number; needed: number; limit?: number }[];
@@ -47,6 +53,47 @@ function mgcWait(lambdaPerMs: number, s: number, c: number, cs2: number): number
   return (pw / (c / s - lambdaPerMs)) * ((1 + cs2) / 2);
 }
 
+/** How a service's requests are handed to its instances: the share of traffic under each policy. */
+export type Spread = Partial<Record<'random' | 'round_robin' | 'least_conn' | 'p2c', number>>;
+
+/**
+ * Mean wait inside one of `n` instances with `c` slots each. Random spreading gives every instance a
+ * Poisson stream (M/G/c). The other policies spread more evenly, so less queues up:
+ *   round robin: each instance gets every n-th request, a steadier stream (arrival scv 1/n);
+ *   least connections, P2C: between separate queues and one queue shared by all instances.
+ * They balance by request, not by what is in the queue, so the gain shrinks when `share`, the part of
+ * a request's time spent in this queue's slots, is small. Those corrections are fitted to the simulator.
+ */
+function spreadWait(spread: Spread, perInstPerMs: number, s: number, c: number, n: number, cs2: number, share: number): number {
+  const alone = mgcWait(perInstPerMs, s, c, cs2);
+  if (n <= 1 || !isFinite(alone)) return alone;
+  let w = 0, tot = 0;
+  for (const [how, x] of Object.entries(spread) as [keyof Spread, number][]) {
+    let v = alone;
+    if (how === 'round_robin') {
+      const ca2 = 1 / n + (1 - 1 / n) * 0.7 * Math.max(0, 0.7 - share);
+      v = alone * ((ca2 + cs2) / (1 + cs2));
+    } else if (how !== 'random') {
+      const apart = how === 'p2c' ? 0.15 + 0.3 * (1 - share) : 0.4 * (1 - share);
+      const shared = Math.min(alone, mgcWait(perInstPerMs * n, s, c * n, cs2));
+      v = shared + (alone - shared) * apart;
+    }
+    w += v * x; tot += x;
+  }
+  return tot > 0 ? w / tot : alone;
+}
+
+/**
+ * Waits inside a service: for a core, and for a thread. Requests that have a thread still queue for a
+ * core, and that wait keeps the thread busy too. `own` is processing time, `cpu` the part of it that
+ * needs a core, `down` the time spent on calls.
+ */
+export function serviceWaits(p: Params, spread: Spread, lambdaPerMs: number, own: number, cpu: number, down: number, holds: boolean, cs2: number): { core: number; thread: number } {
+  const n = Math.max(1, Number(p.instances)), per = lambdaPerMs / n;
+  const core = cpu > 0 ? spreadWait(spread, per, cpu, Number(p.cpuCores), n, cs2, cpu / Math.max(own + down, 1e-9)) : 0;
+  return { core, thread: spreadWait(spread, per, own + core + (holds ? down : 0), Math.max(1, Number(p.workers)), n, cs2, 1) };
+}
+
 export function analyze(topo: Topology, targetRps?: number, targetUtil = 0.7, tSec = 0): Analysis {
   const nodes = new Map(topo.nodes.map((n) => [n.id, { cfg: n, p: withDefaults(NODE_SPECS[n.type].params, n.params) }]));
   const out = new Map<string, { to: string; p: Params }[]>();
@@ -70,11 +117,15 @@ export function analyze(topo: Topology, targetRps?: number, targetUtil = 0.7, tS
   };
 
   // ---- 1. forced flow: propagate arrival rates
-  const push = (id: string, rate: number, path: string, depth: number) => {
+  const spreads = new Map<string, Spread>();
+  const push = (id: string, rate: number, path: string, depth: number, how: keyof Spread = 'random') => {
     if (depth > 30 || rate <= 0) return;
     const n = nodes.get(id);
     if (!n) return;
     lam.set(id, (lam.get(id) ?? 0) + rate);
+    const sp = spreads.get(id) ?? {};
+    sp[how] = (sp[how] ?? 0) + rate;
+    spreads.set(id, sp);
     const outs = out.get(id) ?? [];
     const p = n.p;
     switch (n.cfg.type) {
@@ -86,7 +137,7 @@ export function analyze(topo: Topology, targetRps?: number, targetUtil = 0.7, tS
         break;
       }
       case 'lb':
-        for (const e of outs) push(e.to, rate * weightShare(e, outs), path, depth + 1);
+        for (const e of outs) push(e.to, rate * weightShare(e, outs), path, depth + 1, String(p.algorithm) as keyof Spread);
         break;
       case 'service':
         for (const e of outs) push(e.to, rate * choiceShare(e, outs) * num(e.p, 'probability') * Math.max(1, num(e.p, 'callsPerRequest')), path, depth + 1);
@@ -124,7 +175,7 @@ export function analyze(topo: Topology, targetRps?: number, targetUtil = 0.7, tS
   const visiting = new Set<string>();
   const net = (p: Params) => mean(p.network as Dist);
 
-  const downstream = (id: string, factor: number): number => {
+  const downstream = (id: string, which: 'latency' | 'calm'): number => {
     const outs = (out.get(id) ?? []).slice().sort((a, b) => num(a.p, 'order') - num(b.p, 'order'));
     let total = 0;
     let cur = NaN;
@@ -137,13 +188,15 @@ export function analyze(topo: Topology, targetRps?: number, targetUtil = 0.7, tS
         const tot = set.reduce((sum, x) => sum + Math.max(0, num(x.p, 'weight')), 0);
         return tot > 0 ? Math.max(0, num(e.p, 'weight')) / tot : 1 / set.length;
       })() : 1;
-      const r = share * num(e.p, 'probability') * Math.max(1, num(e.p, 'callsPerRequest')) * (net(e.p) + latencyOf(e.to));
+      const calls = share * num(e.p, 'probability') * Math.max(1, num(e.p, 'callsPerRequest')), lat = timeOf(e.to, which);
+      const r = calls > 0 ? calls * (net(e.p) + lat) : 0;
       // Parallel calls finish with the slowest one. E[max] is above the larger mean; for exponential-like
       // tails E[max(a, b)] = a + b − ab / (a + b), which is what's used here.
-      groupMax = e.p.choice ? groupMax + r : groupMax + r > 0 ? groupMax + r - (groupMax * r) / (groupMax + r) : 0;
+      groupMax = e.p.choice || !isFinite(groupMax + r) ? groupMax + r : groupMax + r > 0 ? groupMax + r - (groupMax * r) / (groupMax + r) : 0;
     }
-    return (total + groupMax) * factor;
+    return total + groupMax;
   };
+  const timeOf = (id: string, which: 'latency' | 'calm') => { const v = latencyOf(id); return est.get(id)?.[which] ?? v; };
 
   const latencyOf = (id: string): number => {
     const ex = est.get(id);
@@ -155,17 +208,21 @@ export function analyze(topo: Topology, targetRps?: number, targetUtil = 0.7, tS
     const p = n.p;
     const l = lam.get(id) ?? 0;
     const lms = l / 1000;
-    const e: NodeEstimate = { id, name: n.cfg.name, type: n.cfg.type, lambda: l, util: 0, utilKind: L('', ''), cpu: 0, latency: 0 };
+    const e: NodeEstimate = { id, name: n.cfg.name, type: n.cfg.type, lambda: l, util: 0, utilKind: L('', ''), cpu: 0, latency: 0, calm: 0 };
     switch (n.cfg.type) {
       case 'client': {
         const os = out.get(id) ?? [];
-        e.latency = os.reduce((sum, o) => sum + weightShare(o, os) * (net(o.p) + latencyOf(o.to)), 0);
+        const via = (which: 'latency' | 'calm') => os.reduce((sum, o) => sum + weightShare(o, os) * (net(o.p) + timeOf(o.to, which)), 0);
+        e.latency = via('latency');
+        e.calm = via('calm');
         e.utilKind = L('—', '—');
         break;
       }
       case 'lb': {
         const os = out.get(id) ?? [];
-        e.latency = mean(p.latency as Dist) + os.reduce((sum, o) => sum + weightShare(o, os) * (net(o.p) + latencyOf(o.to)), 0);
+        const via = (which: 'latency' | 'calm') => mean(p.latency as Dist) + os.reduce((sum, o) => sum + weightShare(o, os) * (net(o.p) + timeOf(o.to, which)), 0);
+        e.latency = via('latency');
+        e.calm = via('calm');
         e.utilKind = L('—', '—');
         break;
       }
@@ -176,27 +233,31 @@ export function analyze(topo: Topology, targetRps?: number, targetUtil = 0.7, tS
         const sDist = (n.cfg.type === 'service' ? p.serviceTime : p.latency) as Dist;
         let S = mean(sDist);
         if (n.cfg.type === 'gateway') S += mean(p.authLatency as Dist);
-        let D = 0;
-        if (n.cfg.type === 'gateway') {
-          // weighted by route share is approximated by the busiest route
-          const outs = out.get(id) ?? [];
-          for (const o of outs) D = Math.max(D, net(o.p) + latencyOf(o.to));
-        } else D = downstream(id, 1);
-        const hold = n.cfg.type === 'gateway' || p.holdWorker ? S + D : S;
+        // time spent waiting on calls; for a gateway, weighting by route share is approximated by the busiest route
+        const calls = (which: 'latency' | 'calm') => (n.cfg.type === 'gateway'
+          ? (out.get(id) ?? []).reduce((m, o) => Math.max(m, net(o.p) + timeOf(o.to, which)), 0)
+          : downstream(id, which));
+        const D = calls('latency'), Dcalm = calls('calm');
+        const holds = n.cfg.type === 'gateway' || Boolean(p.holdWorker);
+        const hold = holds ? S + Dcalm : S;
         const perInst = lms / inst;
-        const wq = mgcWait(perInst, hold, w, scv(sDist));
         e.util = (perInst * hold) / w;
         e.utilKind = L('线程池', 'threads');
         if (n.cfg.type === 'service') {
           const f = num(p, 'cpuFraction');
           e.cpu = (lms * S * f) / (num(p, 'cpuCores') * inst);
-          if (e.cpu > e.util) { e.util = e.cpu; e.utilKind = L('CPU', 'CPU'); }
+          if (e.cpu > e.util || (e.cpu >= 1 && !isFinite(e.util))) { e.util = e.cpu; e.utilKind = L('CPU', 'CPU'); }
+          e.down = D;
         }
-        e.latency = (isFinite(wq) ? wq : Infinity) + S + D;
+        e.spread = spreads.get(id) ?? {};
+        const wait = serviceWaits(p, e.spread, lms, S, n.cfg.type === 'service' ? S * num(p, 'cpuFraction') : 0, D, holds, scv(sDist));
+        e.latency = wait.thread + wait.core + S + D;
+        e.calm = mgcWait(perInst, hold, w, scv(sDist)) + S + Dcalm;
         const capFor = (scale: number) => {
           const byWorkers = Math.ceil((lms * scale * hold) / (w * targetUtil));
           const byCpu = n.cfg.type === 'service' ? Math.ceil((lms * scale * S * num(p, 'cpuFraction')) / (num(p, 'cpuCores') * targetUtil)) : 0;
-          return Math.max(1, byWorkers, byCpu);
+          // no size is right while a dependency is overloaded: calls to it have no finite duration
+          return isFinite(byWorkers) ? Math.max(1, byWorkers, byCpu) : Math.max(inst, byCpu);
         };
         e.plan = [{ label: L('实例数', 'Instances'), param: 'instances', current: inst, needed: capFor(1) }];
         (e as NodeEstimate & { capFor?: (s: number) => number }).capFor = capFor;
@@ -214,7 +275,8 @@ export function analyze(topo: Topology, targetRps?: number, targetUtil = 0.7, tS
         const wq = rho < 1 ? (rho / (1 - rho)) * S * ((1 + scv(p.opLatency as Dist)) / 2) : Infinity;
         e.util = rho;
         e.utilKind = hot > 0 ? L('最热分片', 'hottest shard') : L('分片', 'shards');
-        e.latency = wq + S + miss * downstream(id, 1);
+        e.latency = wq + S + miss * downstream(id, 'latency');
+        e.calm = wq + S + miss * downstream(id, 'calm');
         // sized at the planned load directly: rounding at today's load and then scaling up would give a
         // different answer depending on what traffic happens to be running
         const cacheCapFor = (scale: number) => {
@@ -313,17 +375,18 @@ export function analyze(topo: Topology, targetRps?: number, targetUtil = 0.7, tS
         let worst = 0;
         let proc = 0;
         for (const o of outs) {
-          proc = Math.max(proc, net(o.p) + latencyOf(o.to));
+          proc = Math.max(proc, net(o.p) + timeOf(o.to, 'calm'));
         }
-        if (proc > 0) worst = (lms * proc) / Math.max(1, eff);
+        if (proc > 0 && lms > 0) worst = (lms * proc) / Math.max(1, eff);
         e.util = worst;
         e.utilKind = L('消费能力', 'consumer capacity');
-        const queueCapFor = (scale: number) => (proc > 0 ? Math.max(1, Math.ceil((lms * scale * proc) / targetUtil)) : 1);
+        const queueCapFor = (scale: number) => (!isFinite(proc) || !(lms > 0) ? num(p, 'consumers') : proc > 0 ? Math.max(1, Math.ceil((lms * scale * proc) / targetUtil)) : 1);
         e.plan = [{ label: L('消费者数', 'Consumers'), param: 'consumers', current: num(p, 'consumers'), needed: queueCapFor(1), limit: num(p, 'partitions') }];
         (e as NodeEstimate & { capFor?: (s: number) => number }).capFor = queueCapFor;
         break;
       }
     }
+    if (n.cfg.type === 'database' || n.cfg.type === 'queue' || n.cfg.type === 'external') e.calm = e.latency;
     visiting.delete(id);
     est.set(id, e);
     return e.latency;
@@ -331,7 +394,9 @@ export function analyze(topo: Topology, targetRps?: number, targetUtil = 0.7, tS
 
   for (const id of nodes.keys()) latencyOf(id);
   const list = [...est.values()].filter((e) => e.type !== 'client' && e.type !== 'lb');
-  const bottleneck = list.slice().sort((a, b) => b.util - a.util)[0];
+  // A caller stuck behind an overloaded dependency has no finite thread use, but it isn't the bottleneck:
+  // judge it by its own CPU.
+  const bottleneck = list.map((e) => (isFinite(e.util) ? e : { ...e, util: e.cpu, utilKind: L('CPU', 'CPU') })).sort((a, b) => b.util - a.util)[0];
   const maxRps = bottleneck && bottleneck.util > 0 ? totalRps / bottleneck.util : Infinity;
 
   const scale = targetRps && totalRps > 0 ? targetRps / totalRps : 1;

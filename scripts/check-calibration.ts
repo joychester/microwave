@@ -7,7 +7,7 @@
 //      were recovered.
 //   npx tsx scripts/check-calibration.ts
 import { Simulator } from '../src/engine/sim';
-import { referenceTopology } from '../src/engine/presets';
+import { blankTopology, newEdge, newNode, referenceTopology } from '../src/engine/presets';
 import { calibrate, parseCalibrationCsv, templateCsv, verifyCalibration } from '../src/engine/calibrate';
 import { mean } from '../src/engine/dist';
 import { defaultLayer } from '../src/engine/traffic';
@@ -88,6 +88,64 @@ for (const [label, a, b, total] of recovered) {
   console.log(`${label.padEnd(18)} recovered=${a.toFixed(3).padStart(8)} truth=${b.toFixed(3).padStart(8)} err=${(e * 100).toFixed(1)}%${isFinite(ofTotal) ? ` (${(ofTotal * 100).toFixed(1)}% of measured response time)` : ''}${pass ? '' : '  <-- FAIL'}`);
 }
 console.log('\n--- template CSV for the reference topology ---\n' + templateCsv(template));
-const ok = v.medianError < 0.1 && bad === 0;
+
+// The same round trip on one service at rising CPU: the busier the baseline, the more of the measured
+// response time is queueing for a core, which must not end up in the processing time. "no CPU column"
+// is the harder case: the CPU share is left at the template's value.
+console.log('--- one service + Postgres, calibrated at different loads ---');
+let badLoad = 0;
+const ln = (median: number, p99: number): Dist => ({ dist: 'lognormal', median, p99 });
+function pair(rps: number, svc: Record<string, unknown>, db: Record<string, unknown>, algorithm?: string): Topology {
+  const t = blankTopology('en');
+  const s = newNode('service', 300, 0, t.nodes, 'en');
+  const d = newNode('database', 600, 0, [...t.nodes, s], 'en');
+  s.name = 'Orders'; d.name = 'Postgres';
+  s.params = { ...s.params, instances: 4, cpuCores: 2, ...svc } as typeof s.params;
+  d.params = { ...d.params, ...db } as typeof d.params;
+  t.nodes[0].params = { ...t.nodes[0].params, traffic: { base: defaultLayer('constant', { rps }), overlays: [] } };
+  t.nodes.push(s, d);
+  t.edges.push(newEdge(s, d, t.edges));
+  if (algorithm) {
+    const lb = newNode('lb', 150, 0, t.nodes, 'en');
+    lb.params = { ...lb.params, algorithm };
+    t.nodes.push(lb);
+    t.edges.push(newEdge(t.nodes[0], lb, t.edges));
+    t.edges.push(newEdge(lb, s, t.edges));
+  } else t.edges.push(newEdge(t.nodes[0], s, t.edges));
+  return t;
+}
+function measure(t: Topology, seed: number) {
+  const m = new Simulator(t, seed);
+  m.advance(15_000); m.drainSnapshots();
+  m.advance(195_000);
+  const sn = m.drainSnapshots();
+  const of = (i: number) => {
+    const xs = sn.map((x) => x.nodes[t.nodes[i].id]), n = xs.reduce((a, x) => a + x.ok + x.err, 0);
+    return { qps: xs.reduce((a, x) => a + x.arr, 0) / xs.length, cpu: xs.reduce((a, x) => a + x.cpu, 0) / xs.length, lat: xs.reduce((a, x) => a + (x.mean ?? 0) * (x.ok + x.err), 0) / n };
+  };
+  return { svc: of(1), db: of(2) };
+}
+// Straight to the service (instances picked at random), then behind each load-balancing policy, which
+// queue less at the same load.
+const runs: [number, string | undefined][] = [100, 200, 250, 300, 340].map((rps) => [rps, undefined]);
+for (const algo of ['round_robin', 'least_conn', 'p2c', 'random']) runs.push([200, algo], [300, algo], [340, algo]);
+for (const [rps, algo] of runs) {
+  const real = measure(pair(rps, { serviceTime: ln(24, 90), cpuFraction: 0.7 }, { readTime: ln(7, 45), writeTime: ln(12, 60) }, algo), 9);
+  for (const withCpu of algo ? [true] : [true, false]) {
+    const text = [
+      'name,type,qps,avg_ms,cpu_util',
+      `Orders,service,${real.svc.qps.toFixed(0)},${real.svc.lat.toFixed(1)},${withCpu ? real.svc.cpu.toFixed(3) : ''}`,
+      `Postgres,database,${real.db.qps.toFixed(0)},${real.db.lat.toFixed(2)},`,
+    ].join('\n');
+    const c = calibrate(pair(rps, {}, {}, algo), parseCalibrationCsv(text).rows);
+    const got = measure(c.topology, 29);
+    const e = Math.abs(got.svc.lat - real.svc.lat) / real.svc.lat;
+    const own = mean(c.topology.nodes[1].params.serviceTime as Dist);
+    const pass = c.converged && e <= 0.15;
+    if (!pass) badLoad++;
+    console.log(`${(algo ?? 'direct').padEnd(11)} cpu ${(real.svc.cpu * 100).toFixed(0)}% ${withCpu ? 'with CPU column' : 'no CPU column  '} measured=${real.svc.lat.toFixed(1).padStart(5)}ms sim=${got.svc.lat.toFixed(1).padStart(5)}ms err=${(e * 100).toFixed(1)}% own time=${own.toFixed(1)}ms (truth ${mean(ln(24, 90)).toFixed(1)}ms) iterations=${c.iterations}${pass ? '' : '  <-- FAIL'}`);
+  }
+}
+const ok = v.medianError < 0.1 && bad === 0 && badLoad === 0;
 console.log(ok ? 'PASS' : 'FAIL');
 process.exit(ok ? 0 : 1);

@@ -1,11 +1,14 @@
 // Lesson 7: timeouts and retries. A dependency that slows down 2.5× still has CPU to spare, yet
 // retries at two layers with a tight timeout turn it into a storm; a timeout that fits the
 // dependency ends it. When the dependency truly can't cope (3.5×), fewer retries help a little and a
-// circuit breaker with a fallback keeps most requests working.
+// circuit breaker with a fallback keeps most requests working. Where no fallback will do, passing the
+// deadline on stops Catalog from working on requests nobody is waiting for any more.
 import { blankTopology, newEdge, newNode } from '../../engine/presets';
-import { L, type EdgeCfg, type Lang, type NodeCfg, type Topology } from '../../engine/types';
+import { L, type Dist, type EdgeCfg, type Lang, type NodeCfg, type Topology } from '../../engine/types';
+import { mean } from '../../engine/dist';
+import { NODE_SPECS, withDefaults } from '../../engine/specs';
 import { fmtAvail, fmtLatency, fmtPct } from '../../ui/format';
-import type { BarGroup, Lesson, LessonCtx, Measure, PredictOption } from '../types';
+import type { BarGroup, Lesson, LessonCtx, Measure, PredictOption, Step } from '../types';
 import { reveal, trafficRate } from '../helpers';
 
 const LOAD = 300;
@@ -49,6 +52,17 @@ const catArr = (mm: Measure | undefined, c: LessonCtx) => { const k = catalog(c)
 const stormLat = (c: LessonCtx) => { const k = catalog(c), s = c.meas.storm; return s && k ? s.nodes[k.id]?.lat ?? 0 : 0; };
 const catCpu = (mm: Measure | undefined, c: LessonCtx) => { const k = catalog(c); return mm && k ? mm.nodes[k.id]?.cpu ?? 0 : 0; };
 
+const client = (c: LessonCtx) => c.topo.nodes.find((n) => n.type === 'client');
+const deadlineOn = (c: LessonCtx) => !!client(c)?.params.passDeadline;
+const catWasted = (mm: Measure | undefined, c: LessonCtx) => { const k = catalog(c); return mm && k ? mm.nodes[k.id]?.wasted ?? 0 : 0; };
+/** The most requests a second Catalog's cores can finish while it is WORSE times slower. */
+function catMax(c: LessonCtx): number {
+  const k = catalog(c);
+  if (!k) return 0;
+  const p = withDefaults(NODE_SPECS.service.params, k.params);
+  return (Number(p.instances) * Number(p.cpuCores) * 1000) / (mean(p.serviceTime as Dist) * Number(p.cpuFraction) * WORSE);
+}
+
 const runOrNull = (c: LessonCtx) => (c.running ? null : '[data-learn="run"]');
 const nodeField = (c: LessonCtx, n: NodeCfg | undefined, sel: string) =>
   !n ? null : c.selection?.kind === 'node' && c.selection.id === n.id ? `.inspector ${sel}` : `.react-flow__node[data-id="${n.id}"] .sn`;
@@ -66,6 +80,13 @@ const BUDGET_OPTIONS: PredictOption[] = [
   { label: L('能恢复到 90% 以上', 'Back above 90%'), range: [0.9, Infinity] },
   { label: L('好一些，但大部分请求还是失败', 'Better, but most requests still fail'), range: [0.1, 0.9] },
   { label: L('几乎没变化', 'Hardly any change'), range: [-Infinity, 0.1] },
+];
+
+const DEADLINE_OPTIONS: PredictOption[] = [
+  // the measured value is availability with the deadline passed on while Catalog is 3.5× slower
+  { label: L('没区别：商品服务的 CPU 还是不够', 'No difference: Catalog still lacks the CPU'), range: [-Infinity, 0.55] },
+  { label: L('明显好转，但回不到 100%', 'Clearly better, but not back to 100%'), range: [0.55, 0.97] },
+  { label: L('完全恢复', 'Full recovery'), range: [0.97, Infinity] },
 ];
 
 function make(lang: Lang): Topology {
@@ -89,7 +110,7 @@ function make(lang: Lang): Topology {
   return topo;
 }
 
-function bars(c: LessonCtx): BarGroup[] {
+function bars(c: LessonCtx, step: Step): BarGroup[] {
   const groups: BarGroup[] = [];
   const st = m(c, 'storm'), to = m(c, 'fixto'), w = m(c, 'worse'), b = m(c, 'budget'), br = m(c, 'breaker');
   if (st && to) {
@@ -110,6 +131,7 @@ function bars(c: LessonCtx): BarGroup[] {
       ],
     });
   }
+  const dl = m(c, 'deadline');
   if (w && b && br) {
     groups.push({
       title: L(`商品服务慢 ${WORSE} 倍时的可用性`, `Availability with Catalog ${WORSE}× slower`),
@@ -118,11 +140,21 @@ function bars(c: LessonCtx): BarGroup[] {
         { label: L('两层都重试', 'Retries at both layers'), value: w.avail, text: fmtAvail(w.avail), bad: w.avail < 0.9 },
         { label: L('少重试 + 预算', 'Fewer retries + budget'), value: b.avail, text: fmtAvail(b.avail), bad: b.avail < 0.9 },
         { label: L('再加熔断降级', 'Plus breaker + fallback'), value: br.avail, text: fmtAvail(br.avail), bad: br.avail < 0.9 },
+        ...(dl ? [{ label: L('不熔断，传截止时间', 'No breaker, deadline passed on'), value: dl.avail, text: fmtAvail(dl.avail), bad: dl.avail < 0.9 }] : []),
+      ],
+    });
+  }
+  if (b && dl) {
+    groups.push({
+      title: L('商品服务每秒白做的请求', 'Requests per second Catalog finishes for nobody'),
+      rows: [
+        { label: L('不传截止时间', 'Deadline not passed on'), value: catWasted(b, c), text: `${Math.round(catWasted(b, c))}/s`, bad: true },
+        { label: L('传截止时间', 'Deadline passed on'), value: catWasted(dl, c), text: `${Math.round(catWasted(dl, c))}/s` },
       ],
     });
   }
   // while working through the lesson, show the latest comparison; at the end, all of them
-  if (br) return groups;
+  if (br) return step.id.includes('deadline') ? groups.slice(2) : groups;
   return groups.slice(0, 2);
 }
 
@@ -131,7 +163,7 @@ export const lesson07: Lesson = {
   num: 7,
   title: L('超时与重试', 'Timeouts and retries'),
   summary: L('下游慢一点，两层重试加上太短的超时就能掀起重试风暴；超时要配得上下游，下游真扛不住时靠熔断降级。', 'A little slowness downstream, retries at two layers and a timeout that is too short add up to a retry storm; fit the timeout to the dependency, and when it truly can\'t cope, break the circuit and fall back.'),
-  minutes: 15,
+  minutes: 19,
   challenge: 'retry-storm',
   speed: 5,
   make,
@@ -326,6 +358,53 @@ export const lesson07: Lesson = {
       },
     },
     {
+      id: 'predict-deadline',
+      kind: 'predict',
+      title: L('没有默认值可用时', 'When there is no fallback'),
+      body: (c) => ({
+        zh: `熔断加降级的前提是**有一个能用的默认结果**。如果是付款金额、库存数量，就不能随便给一个。\n\n回头看"收紧重试"那一步：可用性只有 ${fmtAvail(m(c, 'budget')?.avail ?? 0)}，而商品服务每秒有 ${Math.round(catWasted(m(c, 'budget'), c))} 个请求**算完了，却已经没人在等**。订单服务等了 ${FIT}ms 就走了，商品服务并不知道，照样把活干完。\n\n办法是**把截止时间传给下游**：每个请求带着"最晚什么时候要结果"。商品服务动手前先看一眼，过期的直接跳过。\n\n关掉熔断器、打开它，会怎样？`,
+        en: `A breaker with a fallback only helps if **there is a default result you can use**. For the amount to pay, or how many are in stock, you can't just make one up.\n\nLook back at "Tighten the retries": availability was only ${fmtAvail(m(c, 'budget')?.avail ?? 0)}, while Catalog finished ${Math.round(catWasted(m(c, 'budget'), c))} requests a second **that nobody was waiting for any more**. Orders had left after ${FIT}ms; Catalog didn't know, and did the work anyway.\n\nThe answer is to **pass the deadline on**: each request carries the time its answer is needed by. Catalog looks at it before starting, and skips the ones that have expired.\n\nTurn the breaker off and this on: what happens?`,
+      }),
+      options: DEADLINE_OPTIONS,
+    },
+    {
+      id: 'deadline',
+      kind: 'do',
+      title: L('把截止时间传下去', 'Pass the deadline on'),
+      body: L(
+        `变慢 ${WORSE} 倍的故障不要结束。\n\n1. 点击"订单服务 → 商品服务"连线的标签，关掉"熔断器"。\n2. 点击"用户流量"，打开"把截止时间传给下游"。\n\n观察 30 秒。`,
+        `Leave the ${WORSE}× slowdown on.\n\n1. Click the label on the Orders → Catalog line and turn Circuit breaker off.\n2. Click User traffic and turn on Pass the deadline on.\n\nWatch for 30 seconds.`,
+      ),
+      highlight: (c) => {
+        if (!near(slowNow(c), WORSE)) return nodeField(c, catalog(c), '[data-fault="slow"]');
+        if (breaker(c)) return edgeField(c, inner(c), '[data-param="cbEnabled"]');
+        if (!deadlineOn(c)) return nodeField(c, client(c), '[data-param="passDeadline"]');
+        return runOrNull(c);
+      },
+      check: (c) => near(slowNow(c), WORSE) && !breaker(c) && deadlineOn(c) && frontAttempts(c) === 1 && innerBudget(c) === BUDGET && innerTimeout(c) === FIT,
+      hold: 30,
+      settle: 10,
+      measure: 'deadline',
+      feedback: (c) => {
+        const b = m(c, 'budget'), d = m(c, 'deadline');
+        if (!b || !d) return L('', '');
+        const max = Math.round(catMax(c) / 10) * 10;
+        return {
+          zh: `可用性 ${fmtAvail(d.avail)}（同样的设置，不传截止时间是 ${fmtAvail(b.avail)}）。${reveal(c, 'predict-deadline', d.avail, DEADLINE_OPTIONS).zh}\n\n商品服务白做的请求从每秒 ${Math.round(catWasted(b, c))} 个降到 ${Math.round(catWasted(d, c))} 个。它的 CPU 还是满的，但算的都是**还有人在等**的请求，而且返回的是真实结果，不是默认值。\n\n为什么回不到 100%？慢了 ${WORSE} 倍以后，它每秒最多只能算完约 ${max} 个，而请求有 ${LOAD} 个，上限就是 ${pct(max / LOAD)} 左右。**截止时间能省掉白做的活，变不出更多的处理能力**。`,
+          en: `Availability ${fmtAvail(d.avail)} (with the same settings and no deadline passed on, ${fmtAvail(b.avail)}). ${reveal(c, 'predict-deadline', d.avail, DEADLINE_OPTIONS).en}\n\nRequests Catalog finishes for nobody fall from ${Math.round(catWasted(b, c))} to ${Math.round(catWasted(d, c))} a second. Its CPU is still full, but working on requests **someone is still waiting for**, and the answers are real ones, not defaults.\n\nWhy not 100%? At ${WORSE}× slower it can finish about ${max} requests a second at most, and ${LOAD} arrive, so the ceiling is around ${pct(max / LOAD)}. **A deadline saves wasted work; it can't create more capacity**.`,
+        };
+      },
+    },
+    {
+      id: 'deadline-real',
+      kind: 'read',
+      title: L('实际工作中怎么做', 'Doing this for real'),
+      body: L(
+        '**和超时的区别**：超时是调用方自己决定等多久，对方不知道；截止时间是告诉对方"过了这个点就别做了"，而且会一层层往下传，每一层都用剩下的时间。\n\n• **传下去**：gRPC 自带 deadline，但在一些语言里，要把收到的上下文（context）接着传给下一次调用才会生效。HTTP 没有统一标准，通常自己约定一个请求头。\n• **动手前真的去看**：只传不看等于没传。至少在两个地方看：从队列里取出请求时，以及开始重活之前。\n• **来不及就别重试**：剩下的时间不够再试一次，直接返回失败。\n• **传"还剩多少毫秒"比传"几点几分"安全**，因为不同机器的时钟可能对不上。\n• **异步的工作不传**：放进消息队列的活，用户已经不等了，不该因为页面超时就被丢掉。\n\n数据库通常不认识这个截止时间，要靠第 4 课的**取消查询**来停。两个一起用，从入口到数据库才都不会白做。',
+        '**How it differs from a timeout**: a timeout is how long the caller decides to wait, and the other side doesn\'t know. A deadline tells the other side "don\'t bother after this", and is handed down layer by layer, each using the time that is left.\n\n• **Pass it on**: gRPC has deadlines built in, but in some languages they only carry over if you hand the context you received to the next call. HTTP has no common standard; teams usually agree on a request header.\n• **Actually look at it before working**: passing it without checking does nothing. Check in at least two places: when taking a request off a queue, and before starting heavy work.\n• **Don\'t retry without time for it**: if there isn\'t enough time left for another try, return the failure.\n• **Passing "milliseconds left" is safer than passing a clock time**, because clocks on different machines can disagree.\n• **Don\'t pass it to background work**: nobody is waiting for a job on a message queue, and it shouldn\'t be dropped because a page timed out.\n\nA database usually knows nothing of this deadline; it takes **cancelling the query**, from lesson 4, to stop it. With both, no work is wasted from the front door to the database.',
+      ),
+    },
+    {
       id: 'fanout',
       kind: 'read',
       title: L('扇出：一个请求等好几个下游', 'Fan-out: one request waits on several services'),
@@ -339,8 +418,8 @@ export const lesson07: Lesson = {
       kind: 'read',
       title: L('小结', 'Wrap-up'),
       body: L(
-        `记住四点：\n\n• **重试会放大负载，而且层层相乘**。只在一层重试，用指数退避和随机抖动把重试错开，再设重试预算封顶。\n• **超时要配得上下游**：略高于它在可接受的变慢下的 p99。太短会把"慢"误判成"失败"，触发风暴；太长会让等待的请求占满线程（利特尔定律）。\n• **下游真的扛不住时，少重试只是不添乱**；熔断器快速失败，给下游喘息的时间，再配上降级，让用户还能用。\n• **这些设置平时看不出差别，只有出事时才见分晓**，所以值得像今天这样先演练一遍。\n\n别忘了在商品服务上点"结束"，结束这次变慢。`,
-        `Four things to remember:\n\n• **Retries multiply load, layer upon layer**. Retry at one layer, spread retries out with exponential backoff and jitter, and cap them with a retry budget.\n• **Fit the timeout to the dependency**: a little above its p99 when slow but acceptable. Too short turns "slow" into "failed" and sets off a storm; too long lets waiting requests take every thread (Little's law).\n• **When the dependency truly can't cope, fewer retries only stop making it worse**; a circuit breaker fails fast and gives it room to recover, and a fallback keeps users going.\n• **None of these settings show a difference on a normal day, only when something goes wrong**, which is why it pays to rehearse it like this.\n\nDon't forget to press End on Catalog's slowdown.`,
+        `记住五点：\n\n• **重试会放大负载，而且层层相乘**。只在一层重试，用指数退避和随机抖动把重试错开，再设重试预算封顶。\n• **超时要配得上下游**：略高于它在可接受的变慢下的 p99。太短会把"慢"误判成"失败"，触发风暴；太长会让等待的请求占满线程（利特尔定律）。\n• **下游真的扛不住时，少重试只是不添乱**；熔断器快速失败，给下游喘息的时间，再配上降级，让用户还能用。\n• **没有默认值可用时，把截止时间传给下游**，别让它做没人要的活。它省的是浪费，不会增加处理能力。\n• **这些设置平时看不出差别，只有出事时才见分晓**，所以值得像今天这样先演练一遍。\n\n别忘了在商品服务上点"结束"，结束这次变慢。`,
+        `Five things to remember:\n\n• **Retries multiply load, layer upon layer**. Retry at one layer, spread retries out with exponential backoff and jitter, and cap them with a retry budget.\n• **Fit the timeout to the dependency**: a little above its p99 when slow but acceptable. Too short turns "slow" into "failed" and sets off a storm; too long lets waiting requests take every thread (Little's law).\n• **When the dependency truly can't cope, fewer retries only stop making it worse**; a circuit breaker fails fast and gives it room to recover, and a fallback keeps users going.\n• **Where no fallback will do, pass the deadline on**, so nobody works on requests that have been given up. It saves waste; it doesn't add capacity.\n• **None of these settings show a difference on a normal day, only when something goes wrong**, which is why it pays to rehearse it like this.\n\nDon't forget to press End on Catalog's slowdown.`,
       ),
     },
   ],

@@ -2,16 +2,16 @@
 Postgres     λ=  420 util=30% (primary execution slots in use) R=5.7ms 
 Redis        λ= 1500 util=8% (shards) R=0.8ms 
 Pricing service λ=  650 util=15% (CPU) R=2.7ms 
-Catalog service λ=  500 util=39% (CPU) R=19.4ms 
-Catalog LB   λ=  350 util=0% (—) R=20.5ms 
+Catalog service λ=  500 util=39% (CPU) R=20.5ms 
+Catalog LB   λ=  350 util=0% (—) R=21.6ms 
 Payment provider API λ=   75 util=25% (rate quota) R=194.3ms The provider sets this quota. Raising it means a bigger plan or contract; otherwise throttle callers, cache responses or queue the work
-Fulfillment service λ=  150 util=47% (CPU) R=33.3ms 
+Fulfillment service λ=  150 util=47% (CPU) R=38.1ms 
 Kafka order events λ=  150 util=85% (consumer capacity) R=4.2ms 
-Orders service λ=  150 util=29% (CPU) R=146.0ms 
-Orders LB    λ=  150 util=0% (—) R=147.1ms 
-API Gateway  λ=  500 util=4% (threads) R=149.5ms 
-User traffic λ=  500 util=0% (—) R=150.1ms 
-bottleneck=Kafka order events maxRps=589 e2e=150.1ms
+Orders service λ=  150 util=29% (CPU) R=147.6ms 
+Orders LB    λ=  150 util=0% (—) R=148.7ms 
+API Gateway  λ=  500 util=4% (threads) R=151.1ms 
+User traffic λ=  500 util=0% (—) R=151.7ms 
+bottleneck=Kafka order events maxRps=589 e2e=151.7ms
 
 === baseline (…ms wall for 200s sim) ===
 t=   1 rps=  498 avail=100.00% p99=   637ms amp=1.00 | gw:u2/cpu0 q0 i2 e1 product:u4/cpu43 q0 i6 e0 order:u20/cpu35 q0 i3 e1 redis:u9/cpu0 q0 i6 hit91 e0 pg:u36/cpu0 q0 i1 c35 e0 kafka:u0/cpu0 q0 i0 lag38 e0 fulfill:u9/cpu47 q0 i3 e0 
@@ -203,3 +203,9 @@ t= 181 rps=  294 avail=100.00% p99=  1135ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 check
 t= 191 rps=  295 avail=100.00% p99=  1253ms amp=1.00 | gw:u2/cpu0 q0 i2 e0 checkout:u20/cpu33 q0 i3 e0 pg:u16/cpu0 q0 i1 c18 e0 pay:u25/cpu0 q0 i0 e0 
   [60s] Fault injected: Payment provider API, provider slowdown for 60s
   [120s] Fault ended: Payment provider API, provider slowdown
+
+=== deadline passed on ===
+direct  avail off=0.0% on=74.9%  wasted off=152/s on=26/s
+lb      avail off=0.0% on=64.3%  wasted off=114/s on=69/s
+chain   avail off=0.0% on=76.1%  wasted off=84/s on=22/s
+queue   avail off=100.0% on=100.0%  wasted off=0/s on=0/s  consumed off=234/s on=234/s

@@ -8,16 +8,16 @@
 //   1. Structural values are copied straight in: pods → instances, cores → cpuCores, threads → workers,
 //      pool sizes onto outgoing DB edges, max connections, cache hit ratio, client rate.
 //   2. Service times are solved by fixed-point iteration against the analytical model (analysis.ts):
-//      the model predicts each node's mean response time (own time + queueing + downstream calls);
-//      own time is nudged until the prediction matches the measurement. Leaves converge first,
+//      the model predicts each node's mean response time (own time + queueing for threads and cores +
+//      downstream calls); own time is adjusted until the prediction matches the measurement. Leaves converge first,
 //      callers follow, so the call graph is solved bottom-up without special ordering.
 //   3. The CPU share of a service's own time comes from the utilization law:
 //      CPU time per request = CPU% × pods × cores / QPS.
 //   4. Sanity checks flag inputs that cannot all be true at once.
 // verifyCalibration() then runs the discrete-event simulator at the measured load and reports
 // measured vs simulated values, so nobody has to take the backsolve on faith.
-import { analyze, type NodeEstimate } from './analysis';
-import { mean } from './dist';
+import { analyze, serviceWaits, type NodeEstimate } from './analysis';
+import { mean, scv } from './dist';
 import { EDGE_SPECS, NODE_SPECS, withDefaults } from './specs';
 import { Simulator } from './sim';
 import { defaultLayer, evalProgram, isProgram } from './traffic';
@@ -288,15 +288,26 @@ export function calibrate(source: Topology, rows: CalRow[], opts: CalibrationOpt
       const L0 = e.latency;
       if (n.type === 'service') {
         const S = mean(p.serviceTime as Dist);
-        const next = isFinite(L0) ? S + (R - L0) : S * 0.6;
         const ratio = r.p99_ms !== undefined ? Math.min(20, Math.max(1.5, r.p99_ms / R)) : undefined;
+        // Own time is what is left of the measurement after calls and queueing. The queueing depends on
+        // the own time itself, and the total only grows with it, so bisect for the value that fits.
+        // Busy cores come from measured CPU when there is any, else from the template's CPU share.
+        const D = e.down ?? 0;
+        if (!isFinite(D)) { worst = 1; continue; } // a dependency still looks overloaded; it is fitted first
+        const cpuMs = r.cpu_util !== undefined ? (r.cpu_util * (1 - overhead) * Number(p.cpuCores) * Number(p.instances) * 1000) / e.lambda : undefined;
+        const cs2 = scv(withMean(p.serviceTime as Dist, 1, ratio));
+        const total = (own: number) => {
+          const w = serviceWaits(p, e.spread ?? {}, e.lambda / 1000, own, cpuMs === undefined ? own * Number(p.cpuFraction) : Math.min(own, cpuMs), D, Boolean(p.holdWorker), cs2);
+          return own + w.core + w.thread + D;
+        };
+        let lo = 0, hi = Math.max(0, R - D);
+        for (let k = 0; k < 50; k++) { const mid = (lo + hi) / 2; if (total(mid) > R) hi = mid; else lo = mid; }
+        const next = lo;
         p.serviceTime = withMean(p.serviceTime as Dist, next, ratio);
         if (next < MIN_MS) fail.add(id); else fail.delete(id);
-        // CPU share from the utilization law, refreshed every round because CPU queueing feeds back
-        // into the predicted response time.
-        if (r.cpu_util !== undefined) {
+        // CPU share from the utilization law
+        if (cpuMs !== undefined) {
           const S1 = mean(p.serviceTime as Dist);
-          const cpuMs = (r.cpu_util * (1 - overhead) * Number(p.cpuCores) * Number(p.instances) * 1000) / e.lambda;
           cpuOver.set(id, cpuMs / Math.max(S1, MIN_MS) > 1 ? [cpuMs, S1] : undefined);
           p.cpuFraction = Math.round(Math.min(1, Math.max(0.01, cpuMs / Math.max(S1, MIN_MS))) * 1000) / 1000;
         }
